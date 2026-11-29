@@ -1,0 +1,25 @@
+/* A4 positions derived from supplied 1024 x 1449 reference proportions. */
+.official-sheet{position:relative;width:210mm;height:297mm;box-sizing:border-box;overflow:hidden;background:white;color:#111;font-family:Arial,Tahoma,sans-serif;direction:rtl;flex:none;isolation:isolate}
+.official-sheet .letterhead{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;z-index:-1;pointer-events:none}
+.official-sheet .official-place{position:absolute;line-height:1.35;font-size:11pt;overflow-wrap:anywhere;white-space:pre-wrap}
+.official-number{top:39.3mm;right:20mm;width:79mm;height:4.5mm;text-align:right;font-size:10pt!important}
+.official-date{top:39.3mm;left:23mm;width:79mm;height:4.5mm;text-align:left;font-size:10pt!important}
+.official-to{top:48mm;left:12mm;width:186mm;text-align:center;font-weight:bold}
+.official-subject{top:56.6mm;left:12mm;width:103mm;text-align:right;font-weight:bold;font-size:11pt!important}
+.official-greeting{top:84mm;right:12mm;width:186mm;text-align:right}
+.official-body{top:94mm;left:12mm;width:186mm;height:18mm;text-align:center;font-size:11pt!important}
+.official-sheet .official-table-zone{position:absolute;top:117mm;left:12.1mm;width:185.8mm;height:143mm;overflow:hidden;display:block;min-height:0;flex:none}
+.official-sheet table{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-size:9px;line-height:1.35;color:#111}
+.official-sheet th,.official-sheet td{border:1px solid #444;padding:4px 3px;text-align:right;overflow-wrap:anywhere;white-space:normal;vertical-align:top;color:#111}
+.official-sheet th{background:#f2f2f2;font-weight:bold}.official-sheet td small{display:block;font-size:8px;color:#222}.official-sheet .numeric{white-space:normal}.official-sheet .itemname{color:#111}
+.official-sheet .official-signature{position:absolute;top:265mm;left:12mm;width:65mm;height:22mm;font:11pt/1.5 Arial,Tahoma,sans-serif;text-align:center;white-space:pre-wrap}
+.official-sheet .official-page{position:absolute;bottom:6mm;left:84mm;width:42mm;text-align:center;font:8pt Arial,sans-serif}
+.official-sheet .official-ref{position:absolute;top:65mm;left:12mm;width:186mm;text-align:center;font-size:10pt;line-height:1.3}
+.official-sheet.preprinted .letterhead{visibility:visible}.official-sheet .official-subject-label{display:none}
+.official-controls{display:grid;gap:8px;padding:10px 0}.official-controls label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.official-controls input[type=text],.official-controls textarea{width:100%;font:inherit;padding:8px;border:1px solid #c8dadd;border-radius:6px}.official-controls textarea{min-height:52px}.official-controls[hidden]{display:none!important}
+.voucher-official-pages{display:flex;flex-direction:column;align-items:center;gap:20px;overflow-x:auto}.voucher-official-pages .official-sheet{box-shadow:0 4px 24px #0002}.voucher-config{max-width:850px;margin:0 auto;padding:0 14px}.voucher-config label{font-size:13px}.voucher-config .official-controls{max-width:600px;margin:auto}.voucher-config select{padding:8px}.voucher-official-pages .official-sheet{margin:auto}
+@media print{.official-sheet{print-color-adjust:exact;-webkit-print-color-adjust:exact;box-shadow:none!important}.official-sheet.preprinted .letterhead{visibility:hidden}.official-sheet.preprinted .official-subject-label{display:none}.voucher-config{display:none!important}.voucher-official-pages{display:block;overflow:visible;gap:0}.voucher-official-pages .official-sheet{margin:0;break-after:page;page-break-after:always}.voucher-official-pages .official-sheet:last-child{break-after:auto;page-break-after:auto}}
+
+.official-sheet.report-sheet{padding:0!important;direction:rtl!important}.official-sheet .official-table-zone{overflow:hidden}.official-sheet .letterhead{z-index:0}.official-sheet .official-place,.official-sheet .official-table-zone,.official-sheet .official-signature,.official-sheet .official-page,.official-sheet .official-ref{z-index:1}.voucher-official-pages[hidden],#document[hidden]{display:none!important}.settings-group label[hidden]{display:none!important}
+.official-sheet .official-ref{white-space:pre-wrap;max-height:17mm;overflow-wrap:anywhere}.official-sheet.report-sheet{position:absolute;top:0;right:0}.official-sheet .official-subject{line-height:1.25}.official-sheet .official-signature{font-size:10pt}.official-sheet.report-sheet .sheet-table th{background:#f2f2f2}.official-sheet.report-sheet .sheet-table td,.official-sheet.report-sheet .sheet-table th{text-align:right}
+.official-sheet .official-page{direction:ltr}.official-sheet .official-subject{top:57.4mm;width:101.5mm}

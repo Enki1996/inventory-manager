@@ -1098,7 +1098,7 @@
   "Quick tour": "جولة سريعة",
   "Calculated against the monthly requirement. Scarce: below ${E(statementMode==='scarce'?threshold:DEFAULT_SCARCE_PERCENT)}%. Surplus: above ${E(statementMode==='surplus'?threshold:DEFAULT_SURPLUS_PERCENT)}%.": "يُحسب هذا وفق الاحتياج الشهري. الشحيح: أقل من النسبة المحددة. الفائض: أعلى من النسبة المحددة.",
   "Designed by": "تصميم",
-  "© 2026 IMS · المذخر · TB 1.15": "© 2026 IMS · المذخر · TB 1.15",
+  "© 2026 IMS · المذخر · BT 1.6": "© 2026 IMS · المذخر · BT 1.6",
   "Search products...": "ابحث عن الصنف...",
   "Search products": "بحث عن الأصناف",
   "No matching products": "لا توجد أصناف مطابقة",
@@ -1111,5 +1111,8 @@
   "Choose a book and product for every shipment line": "اختر السجل والصنف لكل مادة",
   "Inactive lots cannot be issued": "لا يمكن صرف الوجبات غير النشطة",
   "Enter the expiry date for returned stock": "أدخل تاريخ صلاحية المادة المرتجعة",
-  "Selected item does not belong to the selected book": "الصنف لا ينتمي إلى السجل المختار"
+  "Selected item does not belong to the selected book": "الصنف لا ينتمي إلى السجل المختار",
+  "Choose one or more warehouse branches per employee. Administrators have access to all branches.": "اختر فرعاً واحداً أو أكثر لكل موظف. يتمتع المسؤول بصلاحية جميع الفروع.",
+  "Administrators manage all branches. Managers and operators work within their assigned branches. Viewers can read their assigned branches only. Each non-admin account must have one or more assigned branches.": "يدير المسؤول جميع الفروع. يعمل المديرون والموظفون ضمن الفروع المخصصة لهم، ويطّلع المشاهدون على الفروع المخصصة لهم فقط. اختر فرعاً واحداً أو أكثر لكل حساب.",
+  "Cannot delete items with stock or movement history. Deactivate the item instead.": "لا يمكن حذف صنف له رصيد أو سجل حركات. عطّل الصنف بدلاً من ذلك."
 }

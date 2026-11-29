@@ -164,7 +164,7 @@ function itemColumn(it,stat,key,context){
   case 'status':return badge(it.active?'Active':it.auto_inactive?'Out of stock (zero)':'Inactive',it.active?'blue':'danger');
   case 'percent':return pct==null?'—':`${N(pct)}%`;
   case 'matched':return context?.matches==null?'—':`${N(context.matches)} lots`;
-  case 'actions':return canEditBranch(it.branch)?`<button type="button" class="mini-edit" data-edit-item="${it.id}">Edit</button>`:'—';
+  case 'actions':return (canEditBranch(it.branch)?`<button type="button" class="mini-edit" data-edit-item="${it.id}">Edit</button>`:'')+(can('item_delete')&&inMyBranch(it.branch)?`<button type="button" class="mini-edit" data-delete-item="${it.id}">${accessText('حذف','Delete')}</button>`:'')||'—';
   default:return '—';
  }
 }
@@ -245,11 +245,11 @@ const can=p=>!!user?.permissions.includes(p);
 const allowedTab=t=>{if(t==='users')return can('users');if(t==='backup')return can('backup');if(t==='settings')return user.role==='admin';if(t==='receiving')return can('receive')||can('return_stock');if(t==='distribution')return can('issue');if(t==='returns')return can('adjust');return !user.custom_access||!['inventory','movements','item_movement','departments','positions','reports'].includes(t)||user.custom_access.tabs.includes(t);};
 const BRANCHES=[['medication','Medication'],['medical_supplies','Medical Supplies'],['surgical_instruments','Surgical Instruments']];
 const branchName=b=>BRANCHES.find(x=>x[0]===b)?.[1]||'Unassigned — admin classification needed';
-const canEditBranch=b=>can('item_write')&&(user?.role==='admin'||(!!user?.branch&&user.branch===b));
-const inMyBranch=b=>user?.role==='admin'||(!!user?.branch&&user.branch===b);
-const branchList=selected=>`<option value="">Select a branch</option>`+BRANCHES.map(([code,label])=>`<option value="${code}" ${code===selected?'selected':''}>${E(label)}</option>`).join('');
+const inMyBranch=b=>user?.role==='admin'||(user?.assigned_branches||[user?.branch]).includes(b);
+const canEditBranch=b=>can('item_write')&&inMyBranch(b);
+const branchList=selected=>`<option value="">Select a branch</option>`+BRANCHES.filter(([code])=>!user||inMyBranch(code)).map(([code,label])=>`<option value="${code}" ${code===selected?'selected':''}>${E(label)}</option>`).join('');
 const branchField=(name,selected='',allowSwitch=true)=>allowSwitch
- ? `<select class="db-select branch-select" name="${name}" required>${branchList(selected)}</select>`
+ ? `<select class="db-select branch-select" name="${name}" required>${`<option value="">Select a branch</option>`+BRANCHES.filter(([code])=>inMyBranch(code)).map(([code,label])=>`<option value="${code}" ${code===selected?'selected':''}>${E(label)}</option>`).join('')}</select>`
  : `<select class="db-select branch-select" disabled aria-label="Assigned branch">${branchList(selected)}</select><input type="hidden" name="${name}" value="${E(selected)}">`;
 // Book names come from the server's official branch-to-register catalog.
 const booksFor = branch => cache.books?.[branch]||[];
@@ -537,7 +537,7 @@ function profilePage(){
 async function loadProfile(){
  try{
   const p=await api('/api/profile');if(view!=='profile')return;
-  $('#profileContents').innerHTML=`<div class="profile-summary"><div><span>Username</span><strong>${E(p.username)}</strong></div><div><span>Role</span><strong>${E(p.role)}</strong></div><div><span>Assigned branch</span><strong>${E(p.role==='admin'?'All branches':branchName(p.branch))}</strong></div></div>
+  $('#profileContents').innerHTML=`<div class="profile-summary"><div><span>Username</span><strong>${E(p.username)}</strong></div><div><span>Role</span><strong>${E(p.role)}</strong></div><div><span>Assigned branch</span><strong>${E(p.role==='admin'?'All branches':(p.assigned_branches||[p.branch]).map(branchName).join(' / '))}</strong></div></div>
   <form id="profileForm" class="db-form"><div class="db-grid">
    ${field('Full name',`<input name="full_name" class="db-input" maxlength="100" required value="${E(p.full_name)}">`)}
    ${field('Email',`<input name="email" type="email" maxlength="200" class="db-input" value="${E(p.email)}" placeholder="name@example.com">`)}
@@ -812,8 +812,8 @@ function returns(){return `${head('Stock adjustments','Department returns are re
 ${can('adjust')?panel('Manager-only stock correction',`<form id="adjustForm" class="db-form"><div class="db-grid">${field('Correction type',`<select class="db-select" name="kind"><option value="ADJUST_PLUS">Increase available stock</option><option value="ADJUST_MINUS">Decrease available stock</option></select>`)}${field('Reference / reason code',inp('paper_ref','e.g. COUNT-2026-003','text','required'))}${field('Detailed reason',`<textarea class="db-textarea" name="notes" required placeholder="Why was this correction needed?"></textarea>`)}</div><div id="adjustLines">${issueLine(true)}</div><div class="db-actions"><button class="db-btn" type="submit">Record correction with audit trail</button></div></form>`,'warning'):msg('Read-only','Only managers and administrators with branch permissions can adjust stock.')}`}
 function users(){
  if(!can('users'))return msg('Access denied','Only administrators manage staff accounts.');
- const rows=users=>users.map(x=>`<tr><td><strong>${E(x.username)}</strong><div class="tiny">${E(x.full_name)}</div></td><td>${badge(x.is_ultra_admin?'Ultra administrator':x.custom_access?'Custom / '+x.role:x.role,x.role==='admin'?'blue':'neutral')}</td><td>${E(x.role==='admin'?'All branches':branchName(x.branch))}</td><td>${badge(x.is_active?'Active':'Disabled',x.is_active?'':'danger')}</td><td><button type="button" class="db-btn secondary small" data-user-details="${x.id}">Details</button></td><td>${x.id!==user.id&&!x.is_ultra_admin?`<div class="db-small-actions"><button data-edit-user="${x.id}">Role / status</button><button data-reset-user="${x.id}">Reset password</button></div>`:x.is_ultra_admin?'Protected owner account':'Current account'}</td></tr>`);
- return `${head('Users and permissions','Only administrators can create staff accounts. Rights are checked by the backend on every action.',`<button class="db-btn" data-new="user">${I('users')} Create account</button>`)}<div class="db-note">Administrators manage all branches. Managers can edit items and correct stock only in their assigned branch. Operators can receive and distribute stock only in their branch. Viewers are read-only. Each non-admin account must have one assigned branch.</div>${panel('Role guide',roleGuidePanel(),'users')}${panel('Warehouse accounts',pagedTable('users',cache.users,['Username / name','Role','Assigned branch','Status','Profile details','Actions'],rows),'users')}`;
+ const rows=users=>users.map(x=>`<tr><td><strong>${E(x.username)}</strong><div class="tiny">${E(x.full_name)}</div></td><td>${badge(x.is_ultra_admin?'Ultra administrator':x.custom_access?'Custom / '+x.role:x.role,x.role==='admin'?'blue':'neutral')}</td><td>${E(x.role==='admin'?'All branches':(x.assigned_branches||[x.branch]).map(branchName).join(' / '))}</td><td>${badge(x.is_active?'Active':'Disabled',x.is_active?'':'danger')}</td><td><button type="button" class="db-btn secondary small" data-user-details="${x.id}">Details</button></td><td>${x.id!==user.id&&!x.is_ultra_admin?`<div class="db-small-actions"><button data-edit-user="${x.id}">Role / status</button><button data-reset-user="${x.id}">Reset password</button></div>`:x.is_ultra_admin?'Protected owner account':'Current account'}</td></tr>`);
+ return `${head('Users and permissions','Only administrators can create staff accounts. Rights are checked by the backend on every action.',`<button class="db-btn" data-new="user">${I('users')} Create account</button>`)}<div class="db-note">Administrators manage all branches. Managers and operators work within their assigned branches. Viewers can read their assigned branches only. Each non-admin account must have one or more assigned branches.</div>${panel('Role guide',roleGuidePanel(),'users')}${panel('Warehouse accounts',pagedTable('users',cache.users,['Username / name','Role','Assigned branch','Status','Profile details','Actions'],rows),'users')}`;
 }
 function backup(){return `${head('Database backup and restore','Administrators can export and restore authorized backups. Google Drive is restricted to the ultra administrator.')}
 <div class="db-layout">${panel('Download full backup',`<p class="muted-hint" style="margin-bottom:16px">Includes users, departments, items, batches, requisition references, all movements and audit records. Creates a restorable ZIP with a SQLite snapshot and SHA-256 manifest.</p><button type="button" class="db-btn" id="downloadBackup">${I('download')} Download full database backup</button>`,'backup')}${panel('Restore previously exported backup',`<p class="muted-hint" style="margin-bottom:15px">This replaces ALL current records with the uploaded snapshot. A local safety copy is saved first. Older unsigned backups require the ultra administrator.</p><form id="restoreForm" class="db-form">${field('Upload warehouse backup ZIP',`<input name="backup" type="file" class="db-input" accept=".zip" required>`)}${field('Type RESTORE to confirm',inp('confirmation','RESTORE','text','required autocomplete="off"'))}<button class="db-btn danger" type="submit">${I('upload')} Validate and restore backup</button></form>`,'backup')}</div>
@@ -849,7 +849,7 @@ function warehouseStatements(){
  ${isPercent?`<div class="db-note ${info.annual_need_unset_count>0?'warn':''}">${N(info.annual_need_unset_count||0)} items have no positive annual requirement; excluded from this report.</div>`:''}
  ${isExpiry&&info.expired_lot_count>0?`<div class="db-note warn">${N(info.expired_lot_count)} expired lots excluded from the near-expiry calculation (still visible when item is expanded).</div>`:''}
  <div class="db-toolbar statement-tools"><input class="db-input" type="search" id="statementSearch" placeholder="Search item, batch, book, alternate names..." aria-label="Search statement">
- <select class="db-select" id="statementBranch"><option value="">All branches</option>${BRANCHES.map(([id,name])=>`<option value="${E(id)}">${E(name)}</option>`).join('')}</select>
+ <select class="db-select" id="statementBranch"><option value="">All branches</option>${BRANCHES.filter(([id])=>inMyBranch(id)).map(([id,name])=>`<option value="${E(id)}">${E(name)}</option>`).join('')}</select>
  <select class="db-select" id="statementBook">${filterBookOptions()}</select>
  <select class="db-select" id="statementSort"><option value="name" ${statementSort==='name'?'selected':''}>Sort: name</option><option value="expiry" ${statementSort==='expiry'?'selected':''}>Sort: earliest expiry</option><option value="stock_desc" ${statementSort==='stock_desc'?'selected':''}>Sort: most stock</option><option value="stock_asc" ${statementSort==='stock_asc'?'selected':''}>Sort: least stock</option></select>
  ${columnPicker('statements')}<button type="button" class="db-btn statement-print-button" data-print-statement aria-label="Print statement"><span aria-hidden="true">🖨</span><span>Design &amp; print statement</span></button><span class="muted-hint" id="statementShown"></span></div>
@@ -918,7 +918,7 @@ function editItem(it=null){
  const legacyWarn=it?.category&&!approvedBook(it.branch,it.category)?`<small class="legacy-book-warning">Existing category: ${E(it.category)} — please choose an approved book for this branch.</small>`:'';
  const wide=s=>s.replace('class="db-field"','class="db-field wide"');
  const f=[
-  wide(field('Warehouse branch',branchField('branch',b,user.role==='admin'), 'Choose your assigned warehouse branch first.')),
+  wide(field('Warehouse branch',branchField('branch',b,user.role==='admin'||user.assigned_branches?.length>1), 'Choose your assigned warehouse branch first.')),
   field('Trade name',`<input name="trade_name" class="db-input" maxlength="160" value="${E(it?.trade_name||'')}" placeholder="Commercial or brand name">`).replace('class="db-field"','class="db-field" data-med-trade'),
   field('Scientific name',`<input name="name" class="db-input" maxlength="160" value="${E(it?.name||'')}" placeholder="Scientific / active ingredient name">`).replace('class="db-field"','class="db-field" data-med-scientific'),
   wide(field('Item name',`<input name="name" class="db-input" maxlength="160" value="${E(it?.name||'')}" placeholder="Name of the supply / instrument">`)).replace('class="db-field wide"','class="db-field wide" data-other-name'),
@@ -950,7 +950,7 @@ function editItem(it=null){
  const form=$('#entityForm');form.classList.add('item-form-grid');
  form.dataset.originalBranch=it?.branch||'';form.dataset.originalUnit=it?.unit||'';
  const dlg=form.closest('.modal-body');
- dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">TB 1.15</span>');
+ dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">BT 1.6</span>');
  syncItemBranchFields(form,it?.category||selectedBookParts.join('|'),it?.unit||'');
  syncOpeningBalanceFields(form);
  window.HWLang?.apply();
@@ -1006,23 +1006,24 @@ function quickReceiptForNewItem(itemId, ctx){
 function editDept(it=null){modalOpen(it?'Edit department':'Add department','Departments are distribution destinations, not separate inventory locations.',
  field('Department name',`<input name="name" class="db-input" required value="${E(it?.name||'')}" placeholder="Emergency Department">`)+(it?field('Status',`<select class="db-select" name="active"><option value="1" ${it.active?'selected':''}>Active</option><option value="0" ${!it.active?'selected':''}>Inactive</option></select>`):''),
  `department:${it?.id||'new'}`)}
-const accessActions={item_write:['إضافة وتعديل الأصناف','Add and edit items'],department_write:['إدارة الأقسام','Manage departments'],receive:['تسجيل الوارد','Record receipts'],issue:['تسجيل الصادر والمناقلات','Record issues and transfers'],return_stock:['تسجيل المرتجعات','Record returns'],paperwork:['إكمال المستندات الطارئة','Complete emergency paperwork'],adjust:['تسويات المخزون','Stock adjustments'],opening_stock:['تسجيل الرصيد الافتتاحي','Record opening stock']};
+const accessActions={item_delete:['حذف الأصناف غير المستخدمة','Delete unused items'],item_write:['إضافة وتعديل الأصناف','Add and edit items'],department_write:['إدارة الأقسام','Manage departments'],receive:['تسجيل الوارد','Record receipts'],issue:['تسجيل الصادر والمناقلات','Record issues and transfers'],return_stock:['تسجيل المرتجعات','Record returns'],paperwork:['إكمال المستندات الطارئة','Complete emergency paperwork'],adjust:['تسويات المخزون','Stock adjustments'],opening_stock:['تسجيل الرصيد الافتتاحي','Record opening stock']};
 const accessTabs={inventory:['مخزون الأصناف','Inventory'],movements:['حركة المخزن','Movement history'],item_movement:['حركة الأصناف','Item movements'],departments:['الأقسام','Departments'],positions:['المواقف','Statements'],reports:['التقارير','Reports']};
 const accessText=(ar,en)=>window.HWLang?.get()==='en'?en:ar;
-function presetAccess(role){return {tabs:Object.keys(accessTabs),actions:role==='viewer'?[]:role==='operator'?['receive','issue','return_stock','paperwork']:Object.keys(accessActions)};}
-function accessEditor(role,raw){let v=typeof raw==='string'?JSON.parse(raw):raw;let opts=v||presetAccess(role);return `<div class="wide custom-access" data-access-editor ${role==='admin'?'hidden':''}><label class="access-toggle"><input type="checkbox" data-custom-toggle ${v?'checked':''}> ${accessText('تخصيص صلاحيات هذا الحساب','Customize this account')}</label><div data-custom-options ${v?'':'hidden'}><p>${accessText('اختر الإجراءات المسموحة والتبويبات الظاهرة. إخفاء التبويب ينظم الواجهة فقط ولا يمنع قراءة البيانات المشتركة.','Choose allowed actions and visible tabs. Hiding a tab changes navigation only, not shared data access.')}</p>${[['tabs',accessTabs,accessText('التبويبات الظاهرة','Visible tabs')],['actions',accessActions,accessText('الإجراءات المسموحة','Allowed actions')]].map(([k,values,title])=>`<h3>${title}</h3><div class="access-grid">${Object.entries(values).map(([id,n])=>`<label><input type="checkbox" data-access-kind="${k}" value="${id}" ${opts[k].includes(id)?'checked':''}> ${accessText(...n)}</label>`).join('')}</div>`).join('')}</div></div>`;}
-function createUser(){modalOpen('Create staff account','Choose exactly one warehouse branch per employee. Administrators are the exception and can access all branches.',
+function presetAccess(role){return {tabs:Object.keys(accessTabs),actions:role==='viewer'?[]:role==='operator'?['receive','issue','return_stock','paperwork']:Object.keys(accessActions).filter(x=>x!=='item_delete')};}
+function accessEditor(role,raw){let v=typeof raw==='string'?JSON.parse(raw):raw;let opts=v||presetAccess(role);return `<div class="wide custom-access" data-access-editor ${role==='admin'?'hidden':''}><label class="access-toggle"><input type="checkbox" data-custom-toggle ${v?'checked':''}> ${accessText('تخصيص صلاحيات هذا الحساب','Customize this account')}</label><div data-custom-options ${v?'':'hidden'}><p>${accessText('اختر الإجراءات المسموحة والتبويبات الظاهرة. يتم تقييد بيانات المخزون بالفروع المسموحة. إخفاء التبويب ينظم الواجهة فقط.','Choose allowed actions and visible tabs. Inventory data is restricted to assigned branches. Hiding a tab changes navigation only.')}</p>${[['tabs',accessTabs,accessText('التبويبات الظاهرة','Visible tabs')],['actions',accessActions,accessText('الإجراءات المسموحة','Allowed actions')]].map(([k,values,title])=>`<h3>${title}</h3><div class="access-grid">${Object.entries(values).map(([id,n])=>`<label><input type="checkbox" data-access-kind="${k}" value="${id}" ${opts[k].includes(id)?'checked':''}> ${accessText(...n)}</label>`).join('')}</div>`).join('')}</div></div>`;}
+function branchChecks(selected=[]){return `<div class="db-field wide" data-user-branch><span>${accessText('الفروع المسموحة','Assigned branches')}</span><div class="access-grid">${BRANCHES.map(([code,label])=>`<label><input type="checkbox" data-user-branch-choice value="${code}" ${selected.includes(code)?'checked':''}> ${E(label)}</label>`).join('')}</div></div>`;}
+function createUser(){modalOpen('Create staff account','Choose one or more warehouse branches per employee. Administrators have access to all branches.',
  field('Username',inp('username','e.g. warehouse01','text','required minlength="3" pattern="[a-zA-Z0-9_.-]+"'))+
  field('Full name',inp('full_name','Employee full name','text','required'))+
  field('Temporary password (8+ characters)',inp('password','At least 8 characters','password','required minlength="8"'))+
  `<div class="db-field wide"><span>نوع الحساب</span>${rolePresetCards('viewer')}<small>اختر نوع الحساب، وستظهر لك التبويبات والإجراءات المتاحة لهذا المستخدم.</small></div>`+
  `<div class="wide" data-user-role-summary>${rolePresetSummary('viewer')}</div>`+accessEditor('viewer',null)+
- field('Assigned branch',`<select class="db-select" name="branch" data-user-branch required>${branchList('')}</select>`, 'Required for staff accounts. Administrators automatically have access to all branches.'),
+ branchChecks(),
  'user:new','Create user')}
 function editUser(it){modalOpen('Edit account: '+it.username,'Change the role, branch or status. Changing a branch signs the employee out immediately.',
  `<div class="db-field wide"><span>نوع الحساب</span>${rolePresetCards(it.role||'viewer')}<small>اختر نوع الحساب، وستظهر لك التبويبات والإجراءات المتاحة لهذا المستخدم.</small></div>`+
  `<div class="wide" data-user-role-summary>${rolePresetSummary(it.role||'viewer')}</div>`+accessEditor(it.role,it.custom_access)+
- field('Assigned branch',`<select name="branch" class="db-select" data-user-branch>${branchList(it.branch||'')}</select>`, 'One branch per staff account. Administrators have access to all branches.')+
+ branchChecks(it.assigned_branches||[it.branch])+
  field('Account status',`<select name="is_active" class="db-select"><option value="1" ${it.is_active?'selected':''}>Active</option><option value="0" ${!it.is_active?'selected':''}>Disabled</option></select>`),`user:${it.id}`,'Update account')}
 function resetUser(it){modalOpen('Reset password: '+it.username,'This resets the password and signs out the employee from any active session.',
  field('New temporary password (8+ characters)',inp('password','','password','required minlength="8"')),
@@ -1055,7 +1056,7 @@ async function submitEntity(form){const type=form.dataset.entity, [entity,id]=ty
  }
  if(entity==='item'){createdItem=await api(id==='new'?'/api/items':'/api/items/'+id,{method:id==='new'?'POST':'PATCH',data:d})}
  else if(entity==='department'){if(id!=='new')d.active=d.active==='1';await api(id==='new'?'/api/departments':'/api/departments/'+id,{method:id==='new'?'POST':'PATCH',data:d})}
- else if(entity==='user'){d.custom_access=d.role!=='admin'&&form.querySelector('[data-custom-toggle]')?.checked?Object.fromEntries(['tabs','actions'].map(k=>[k,$$(`[data-access-kind="${k}"]:checked`,form).map(x=>x.value)])):null;if(id!=='new')d.is_active=d.is_active==='1';await api(id==='new'?'/api/users':'/api/users/'+id,{method:id==='new'?'POST':'PATCH',data:d})}
+ else if(entity==='user'){d.assigned_branches=$$('[data-user-branch-choice]:checked',form).map(x=>x.value);if(d.role!=='admin'&&!d.assigned_branches.length)throw Error(accessText('اختر فرعاً واحداً على الأقل','Select at least one branch'));d.custom_access=d.role!=='admin'&&form.querySelector('[data-custom-toggle]')?.checked?Object.fromEntries(['tabs','actions'].map(k=>[k,$$(`[data-access-kind="${k}"]:checked`,form).map(x=>x.value)])):null;if(id!=='new')d.is_active=d.is_active==='1';await api(id==='new'?'/api/users':'/api/users/'+id,{method:id==='new'?'POST':'PATCH',data:d})}
  else if(entity==='reset'){await api('/api/users/'+id+'/reset-password',{method:'POST',data:d})}
  const ctx=entity==='item'&&id==='new'?inlineNewItem:null;
  modalClose();await refreshData();
@@ -1320,11 +1321,12 @@ document.addEventListener('click',async e=>{
   if($$('[data-opening-lot]',form).length>1){row.remove();refreshOpeningLotNumbers(form)}return;
  }
  const n=e.target.closest('[data-new]');if(n){inlineNewItem=null;if(n.dataset.new==='item')editItem();if(n.dataset.new==='dept')editDept();if(n.dataset.new==='user')createUser();return}
+ const del=e.target.closest('[data-delete-item]');if(del){if(!confirm(accessText('حذف الصنف نهائياً؟ يسمح فقط بحذف صنف بلا رصيد أو حركات.','Permanently delete this item? Only unused, zero-stock items can be deleted.')))return;try{await api('/api/items/'+del.dataset.deleteItem,{method:'DELETE'});await refreshData();showPage(view);toast(accessText('تم حذف الصنف','Item deleted'));}catch(err){toast(err.message,'error')}return;}
  const item=e.target.closest('[data-edit-item]');if(item){editItem(cache.items.find(x=>x.id===Number(item.dataset.editItem)));return}
  const dep=e.target.closest('[data-edit-dept]');if(dep){editDept(cache.departments.find(x=>x.id===Number(dep.dataset.editDept)));return}
  const uu=e.target.closest('[data-edit-user]');if(uu){editUser(cache.users.find(x=>x.id===Number(uu.dataset.editUser)));return}
  const detail=e.target.closest('[data-user-details]');if(detail){try{const u=await api('/api/users/'+Number(detail.dataset.userDetails)+'/profile');modalOpen('Staff profile','Read-only information supplied by this employee.',
- `<div class="staff-profile-details">${[['Username',u.username],['Full name',u.full_name],['Branch',u.branch||'All branches'],['Role',u.role],['Email',u.email],['Phone',u.phone],['Age',u.age],['Job title',u.job_title]].map(([name,value])=>`<div><span>${E(name)}</span><strong>${E(value??'—')}</strong></div>`).join('')}</div>`,'staff-readonly','Close');const readOnly=$('#entityForm');if(readOnly){readOnly.id='staffReadOnlyProfile';readOnly.querySelector('[type=submit]')?.remove();}}catch(err){toast(err.message,'error')}return;}
+ `<div class="staff-profile-details">${[['Username',u.username],['Full name',u.full_name],['Branch',(u.assigned_branches||[u.branch]).filter(Boolean).map(branchName).join(' / ')||'All branches'],['Role',u.role],['Email',u.email],['Phone',u.phone],['Age',u.age],['Job title',u.job_title]].map(([name,value])=>`<div><span>${E(name)}</span><strong>${E(value??'—')}</strong></div>`).join('')}</div>`,'staff-readonly','Close');const readOnly=$('#entityForm');if(readOnly){readOnly.id='staffReadOnlyProfile';readOnly.querySelector('[type=submit]')?.remove();}}catch(err){toast(err.message,'error')}return;}
  const reset=e.target.closest('[data-reset-user]');if(reset){resetUser(cache.users.find(x=>x.id===Number(reset.dataset.resetUser)));return}
  if(e.target.closest('[data-close-notifications]')||e.target.id==='notificationModal'){closeNotifications();return;}
  if(e.target.closest('[data-notif-refresh]')){openNotifications();return;}
@@ -1419,8 +1421,7 @@ document.addEventListener('change',async e=>{
 function syncUserBranchField(form){
  const role=userRoleValue(form);
  const branch=form?.querySelector('[data-user-branch]');if(!branch)return;
- const admin=role==='admin';branch.disabled=admin;branch.required=!admin;
- if(admin)branch.value='';
+ const admin=role==='admin';branch.hidden=admin;branch.querySelectorAll('input').forEach(x=>x.disabled=admin);
  form?.querySelectorAll('[data-role-card]').forEach(card=>card.classList.toggle('active',card.dataset.roleCard===role));
  const summary=form?.querySelector('[data-user-role-summary]');
  if(summary){summary.innerHTML=rolePresetSummary(role);summary.hidden=!!form.querySelector('[data-custom-toggle]')?.checked;}

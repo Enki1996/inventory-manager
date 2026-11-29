@@ -50,9 +50,9 @@ DB = DATA / 'warehouse.sqlite3'
 BACKUPS = DATA / 'safety_backups'
 BACKUPS.mkdir(exist_ok=True)
 DB_LOCK = threading.RLock()
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 # App release is distinct from the SQLite schema version (no destructive migration).
-APP_RELEASE = 'TB 1.15'
+APP_RELEASE = 'BT 1.6'
 # The installation owner is selected by server configuration, never by staff role editing.
 OWNER_USERNAME = os.getenv('WAREHOUSE_ULTRA_ADMIN_USERNAME', 'enki').strip().lower() or 'enki'
 BRANCHES = ('medication', 'medical_supplies', 'surgical_instruments')
@@ -67,10 +67,11 @@ WRITE_PERMS = {
     'operator': {'movement_write'},
     'viewer': set(),
 }
-CUSTOM_ACTIONS = {'item_write','department_write','receive','issue','return_stock','paperwork','adjust','opening_stock'}
+CUSTOM_ACTIONS = {'item_delete','item_write','department_write','receive','issue','return_stock','paperwork','adjust','opening_stock'}
 CUSTOM_TABS = {'inventory','movements','item_movement','departments','positions','reports'}
 def default_actions(role):
     actions = set(WRITE_PERMS[role])
+    if role == 'admin': actions.add('item_delete')
     if 'movement_write' in actions: actions.update({'receive','issue','return_stock','paperwork'})
     if 'item_write' in actions: actions.add('opening_stock')
     return actions
@@ -306,14 +307,37 @@ def restrict_branch(user, branch):
     """Permission scope is checked server-side for every individual item/line."""
     if user['role'] == 'admin':
         return
-    if not user['branch'] or branch != user['branch']:
+    if branch not in assigned_branches(user):
         err(403, 'Your account may modify items only in its assigned warehouse branch')
 
 
-def user_branch_from_request(role, value):
-    if role == 'admin':
-        return None  # Administrative account is the explicit cross-branch exception.
-    return require_branch(value)
+def assigned_branches(user):
+    if user['role']=='admin': return list(BRANCHES)
+    raw = dict(user).get('branch_access')
+    if raw: return [b for b in json.loads(raw) if b in BRANCHES]
+    return [user['branch']] if user['branch'] in BRANCHES else []
+
+
+def read_branch_clause(user, column='i.branch'):
+    # Column expressions are internal constants, and branch values are restricted to BRANCHES.
+    if user['role']=='admin': return '1=1'
+    branches=assigned_branches(user)
+    if not branches: return '0=1'
+    return column+' IN ('+','.join("'"+b+"'" for b in branches)+')'
+
+
+def read_movement_clause(user, movement='m.id'):
+    # A voucher is an indivisible document. Never reveal an unauthorized branch's lines.
+    if user['role']=='admin': return '1=1'
+    return f"NOT EXISTS (SELECT 1 FROM movement_lines sl JOIN batches sb ON sb.id=sl.batch_id JOIN items si ON si.id=sb.item_id WHERE sl.movement_id={movement} AND (si.branch IS NULL OR NOT ({read_branch_clause(user,'si.branch')})))"
+
+
+def user_branch_selection(role, data, target=None):
+    if role=='admin': return None, None
+    values=data.get('assigned_branches') if 'assigned_branches' in data else ([data['branch']] if 'branch' in data else (assigned_branches(target) if target is not None and target['role']!='admin' else []))
+    if not isinstance(values,list) or not values or any(not isinstance(b,str) or b not in BRANCHES for b in values): err(422,'Select at least one warehouse branch')
+    values=[b for b in BRANCHES if b in values]
+    return values[0], json.dumps(values) if len(values)>1 else None
 
 
 def migrate_branches(c: sqlite3.Connection):
@@ -537,6 +561,8 @@ def migrate_recovery_v10(c: sqlite3.Connection):
 
 
 def migrate_custom_access(c):
+    if 'branch_access' not in {r[1] for r in c.execute('PRAGMA table_info(users)')}:
+        c.execute('ALTER TABLE users ADD COLUMN branch_access TEXT')
     if 'custom_access' not in {r[1] for r in c.execute('PRAGMA table_info(users)')}:
         c.execute('ALTER TABLE users ADD COLUMN custom_access TEXT')
     c.execute("UPDATE app_meta SET value=? WHERE key='schema_version'",(str(SCHEMA_VERSION),))
@@ -730,7 +756,7 @@ def get_user(request: Request, *, require_csrf=False):
     if len(sid) != 64:
         err(401, 'Sign in required')
     with db(readonly=True) as c:
-        row = c.execute('''SELECT u.id,u.username,u.full_name,u.role,u.is_active,u.must_change_password,u.branch,u.custom_access,s.csrf
+        row = c.execute('''SELECT u.id,u.username,u.full_name,u.role,u.is_active,u.must_change_password,u.branch,u.branch_access,u.custom_access,s.csrf
                            FROM sessions s JOIN users u ON s.user_id=u.id
                            WHERE s.token_hash=? AND s.expires_at>?''',
                         (hashlib.sha256(sid.encode()).hexdigest(), now())).fetchone()
@@ -877,7 +903,7 @@ async def login(request: Request):
 def me(request: Request):
     u = get_user(request)
     return {'id': u['id'], 'username': u['username'], 'full_name': u['full_name'], 'role': u['role'],
-            'must_change_password': bool(u['must_change_password']), 'branch': u['branch'], 'branches': BRANCHES, 'csrf': u['csrf'], 'is_ultra_admin': is_ultra_admin(u), 'permissions': sorted(effective_actions(u)), 'custom_access': json.loads(u['custom_access']) if u['custom_access'] else None}
+            'must_change_password': bool(u['must_change_password']), 'branch': u['branch'], 'assigned_branches': assigned_branches(u), 'branches': BRANCHES, 'csrf': u['csrf'], 'is_ultra_admin': is_ultra_admin(u), 'permissions': sorted(effective_actions(u)), 'custom_access': json.loads(u['custom_access']) if u['custom_access'] else None}
 
 
 
@@ -889,7 +915,7 @@ def get_profile(request: Request):
             FROM users WHERE id=?''', (u['id'],)).fetchone()
         if not row:
             err(404, 'Account no longer exists')
-        return dict(row)
+        return dict(row) | {'assigned_branches':assigned_branches(u)}
 
 
 @app.patch('/api/profile')
@@ -937,11 +963,11 @@ async def change_password(request: Request):
 
 @app.get('/api/departments')
 def list_departments(request: Request):
-    get_user(request)
+    u=get_user(request)
     with db(readonly=True) as c:
         return [dict(x) for x in c.execute('''SELECT d.*,
-            (SELECT MAX(m.created_at) FROM movements m WHERE m.department_id=d.id AND m.kind IN ('IN','OUT','RETURN')) AS last_shipment_at,
-            (SELECT COUNT(*) FROM movements m WHERE m.department_id=d.id AND m.kind IN ('IN','OUT','RETURN')) AS shipment_count
+            (SELECT MAX(m.created_at) FROM movements m WHERE m.department_id=d.id AND m.kind IN ('IN','OUT','RETURN') AND '''+read_movement_clause(u)+''') AS last_shipment_at,
+            (SELECT COUNT(*) FROM movements m WHERE m.department_id=d.id AND m.kind IN ('IN','OUT','RETURN') AND '''+read_movement_clause(u)+''') AS shipment_count
             FROM departments d ORDER BY d.active DESC,d.name''')]
 
 
@@ -997,12 +1023,12 @@ def units(request: Request):
 
 @app.get('/api/items')
 def list_items(request: Request):
-    get_user(request)
+    u=get_user(request)
     with db(readonly=True) as c:
         return [dict(x) for x in c.execute('''SELECT i.*,COALESCE(SUM(b.on_hand),0) stock,COUNT(b.id) batch_count,
                                              COALESCE(NULLIF(i.initial_batch_no,''),
                                                 (SELECT batch_no FROM batches WHERE item_id=i.id ORDER BY id DESC LIMIT 1),'') display_batch_no
-                                             FROM items i LEFT JOIN batches b ON b.item_id=i.id GROUP BY i.id
+                                             FROM items i LEFT JOIN batches b ON b.item_id=i.id WHERE '''+read_branch_clause(u)+''' GROUP BY i.id
                                              ORDER BY i.active DESC,i.branch,i.category,i.name''')]
 
 
@@ -1152,13 +1178,29 @@ async def update_item(item_id: int, request: Request):
         err(409, 'Item code or registered batch already exists')
 
 
+@app.delete('/api/items/{item_id}')
+def delete_unused_item(item_id:int, request:Request):
+    u=get_user(request,require_csrf=True)
+    permit(u,'item_delete')
+    with db() as c:
+        item=c.execute('SELECT * FROM items WHERE id=?',(item_id,)).fetchone()
+        if not item: err(404,'Item not found')
+        restrict_branch(u,item['branch'])
+        if c.execute('SELECT 1 FROM batches WHERE item_id=? AND on_hand<>0',(item_id,)).fetchone() or c.execute('SELECT 1 FROM movement_lines l JOIN batches b ON b.id=l.batch_id WHERE b.item_id=?',(item_id,)).fetchone():
+            err(409,'Cannot delete items with stock or movement history. Deactivate the item instead.')
+        c.execute('DELETE FROM batches WHERE item_id=?',(item_id,))
+        c.execute('DELETE FROM items WHERE id=?',(item_id,))
+        audit(c,u['id'],'ITEM_DELETED',{'id':item_id,'before':dict(item)})
+    return {'ok':True}
+
+
 @app.get('/api/batches')
 def batches(request: Request):
-    get_user(request)
+    u=get_user(request)
     with db(readonly=True) as c:
         return [dict(x) for x in c.execute('''SELECT b.id,b.item_id,b.batch_no,b.expiry_date,b.manufacture_date,b.on_hand,b.unit_price_fils,b.active,b.manufacturer,
                                              i.sku,i.name item_name,i.unit,i.category,i.branch,i.active item_active,i.auto_inactive item_auto_inactive
-                                             FROM batches b JOIN items i ON i.id=b.item_id
+                                             FROM batches b JOIN items i ON i.id=b.item_id WHERE '''+read_branch_clause(u)+'''
                                              ORDER BY b.on_hand DESC,i.name,b.expiry_date''')]
 
 
@@ -1185,11 +1227,11 @@ def item_full_history(item_id: int, request: Request, limit: int = 50, offset: i
     Kept separate from /api/movements (which deliberately limits its summary to
     the latest 500 transactions). This endpoint does not modify inventory.
     """
-    get_user(request)
+    u=get_user(request)
     if limit < 1 or limit > 100 or offset < 0:
         err(422, 'Invalid history page (limit 1–100 and offset >= 0)')
     with db(readonly=True) as c:
-        if not c.execute('SELECT 1 FROM items WHERE id=?', (item_id,)).fetchone():
+        if not c.execute('SELECT 1 FROM items i WHERE id=? AND '+read_branch_clause(u), (item_id,)).fetchone():
             err(404, 'Item not found')
         count = c.execute("""SELECT COUNT(*) AS n FROM movement_lines ml
                               JOIN batches b ON b.id=ml.batch_id
@@ -1211,12 +1253,12 @@ def item_full_history(item_id: int, request: Request, limit: int = 50, offset: i
 
 
 
-def shipment_history_page(c, *, item_id=None, department_id=None, limit=30, offset=0):
+def shipment_history_page(c, *, item_id=None, department_id=None, limit=30, offset=0, user=None):
     """Return document headers with all their lines, ordered newest first."""
     if not isinstance(limit,int) or not isinstance(offset,int) or not 1<=limit<=100 or offset<0:
         err(422, 'Invalid history page')
     if item_id is not None:
-        exists = c.execute('SELECT 1 FROM items WHERE id=?', (item_id,)).fetchone()
+        exists = c.execute('SELECT 1 FROM items i WHERE id=?'+(' AND '+read_branch_clause(user) if user else ''), (item_id,)).fetchone()
         if not exists: err(404, 'Item not found')
         where = """m.id IN (SELECT l.movement_id FROM movement_lines l
                         JOIN batches b ON l.batch_id=b.id WHERE b.item_id=?)"""
@@ -1226,6 +1268,7 @@ def shipment_history_page(c, *, item_id=None, department_id=None, limit=30, offs
         if not exists: err(404, 'Department not found')
         where = 'm.department_id=?'
         args = (department_id,)
+    if user: where+=' AND '+read_movement_clause(user)
     total = c.execute(f'SELECT COUNT(*) AS n FROM movements m WHERE {where}', args).fetchone()['n']
     records = [dict(r) for r in c.execute(f"""SELECT m.*,d.name AS department_name,u.username AS operator
         FROM movements m LEFT JOIN departments d ON m.department_id=d.id
@@ -1250,24 +1293,24 @@ def shipment_history_page(c, *, item_id=None, department_id=None, limit=30, offs
 
 @app.get('/api/items/{item_id}/shipments')
 def item_shipments(item_id: int, request: Request, limit: int = 30, offset: int = 0):
-    get_user(request)
+    u=get_user(request)
     with db(readonly=True) as c:
-        return shipment_history_page(c, item_id=item_id, limit=limit, offset=offset)
+        return shipment_history_page(c, item_id=item_id, limit=limit, offset=offset,user=u)
 
 
 @app.get('/api/departments/{department_id}/shipments')
 def department_shipments(department_id: int, request: Request, limit: int = 30, offset: int = 0):
-    get_user(request)
+    u=get_user(request)
     with db(readonly=True) as c:
-        return shipment_history_page(c, department_id=department_id, limit=limit, offset=offset)
+        return shipment_history_page(c, department_id=department_id, limit=limit, offset=offset,user=u)
 
 @app.get('/api/movements-page')
 def movements_page(request: Request, limit: int = 20, offset: int = 0, q: str = '', kind: str = ''):
     # Database-backed pagination without the legacy 500-row cap.
-    get_user(request)
+    u=get_user(request)
     limit = max(1, min(100, limit)); offset = max(0, offset)
     q = q.strip()[:160]
-    conditions = ['EXISTS (SELECT 1 FROM movement_lines any_line WHERE any_line.movement_id = m.id)']
+    conditions = ['EXISTS (SELECT 1 FROM movement_lines any_line WHERE any_line.movement_id = m.id)',read_movement_clause(u)]
     args = []
     if kind in ('IN', 'OUT', 'RETURN', 'ADJUST_PLUS', 'ADJUST_MINUS'):
         conditions.append('m.kind=?'); args.append(kind)
@@ -1310,7 +1353,7 @@ def movements_page(request: Request, limit: int = 20, offset: int = 0, q: str = 
 
 @app.get('/api/movements')
 def movements(request: Request):
-    get_user(request)
+    u=get_user(request)
     with db(readonly=True) as c:
         res = [dict(x) for x in c.execute('''SELECT m.*,d.name department_name,u.username creator,
                        p.full_name trusted_pharmacist_name,p.username trusted_pharmacist_username,
@@ -1318,7 +1361,7 @@ def movements(request: Request):
                        FROM movements m LEFT JOIN departments d ON d.id=m.department_id
                        LEFT JOIN users p ON p.id=m.trusted_pharmacist_id
                        JOIN users u ON u.id=m.created_by JOIN movement_lines l ON l.movement_id=m.id
-                       GROUP BY m.id ORDER BY m.id DESC LIMIT 500''')]
+                       WHERE '''+read_movement_clause(u)+''' GROUP BY m.id ORDER BY m.id DESC LIMIT 500''')]
         ids = [x['id'] for x in res]
         if ids:
             ph = ','.join('?' for _ in ids)
@@ -1336,11 +1379,11 @@ def movements(request: Request):
 
 @app.get('/api/movements/{movement_id}/voucher')
 def shipment_voucher(movement_id: int, request: Request):
-    get_user(request)  # Same shared read access as movement history.
+    u=get_user(request)
     with db(readonly=True) as c:
         m = c.execute("""SELECT m.*, d.name department_name, u.username creator,
             u.full_name creator_name FROM movements m LEFT JOIN departments d ON d.id=m.department_id
-            JOIN users u ON u.id=m.created_by WHERE m.id=?""", (movement_id,)).fetchone()
+            JOIN users u ON u.id=m.created_by WHERE m.id=? AND """+read_movement_clause(u), (movement_id,)).fetchone()
         if not m or m['kind'] not in ('IN','OUT','RETURN') or m['route'] in ('opening_balance','recovery_undo','recovery_redo'):
             err(404, 'Shipment voucher not found')
         result = dict(m)
@@ -1613,12 +1656,13 @@ def analytics(request: Request, start: str, end: str, branch: str = '', book: st
         err(422, 'Choose a valid date range of up to ten years.')
     if branch and branch not in BRANCHES: err(422, 'Invalid branch')
     if u['role'] != 'admin':
-        if not u['branch'] or (branch and branch != u['branch']): err(403, 'Branch access denied')
-        branch = u['branch']
+        if not assigned_branches(u) or (branch and branch not in assigned_branches(u)): err(403, 'Branch access denied')
     zone = ZoneInfo('Asia/Baghdad')
     def utc(day): return dt.datetime.combine(day, dt.time.min, zone).astimezone(dt.timezone.utc).isoformat(timespec='seconds')
     lo, hi = utc(a), utc(b+dt.timedelta(days=1))
     conditions, args = [], []
+    if u['role']!='admin':
+        allowed=assigned_branches(u); conditions.append('i.branch IN ('+','.join('?' for _ in allowed)+')'); args.extend(allowed)
     for col, val in [('i.branch',branch),('i.category',book),('i.id',item)]:
         if val: conditions.append(col+'=?'); args.append(val)
     scope = (' AND '+' AND '.join(conditions)) if conditions else ''
@@ -1713,16 +1757,16 @@ def analytics_export(request: Request, start: str, end: str, branch: str = '', b
 
 @app.get('/api/dashboard')
 def dashboard_data(request: Request):
-    get_user(request)
+    u=get_user(request)
     with db(readonly=True) as c:
-        total_items = c.execute('SELECT COUNT(*) n FROM items WHERE active=1').fetchone()['n']
-        total_units = c.execute('SELECT COALESCE(SUM(on_hand),0) n FROM batches').fetchone()['n']
+        total_items = c.execute('SELECT COUNT(*) n FROM items i WHERE active=1 AND '+read_branch_clause(u)).fetchone()['n']
+        total_units = c.execute('SELECT COALESCE(SUM(b.on_hand),0) n FROM batches b JOIN items i ON i.id=b.item_id WHERE '+read_branch_clause(u)).fetchone()['n']
         dept = c.execute('SELECT COUNT(*) n FROM departments WHERE active=1').fetchone()['n']
-        movements_count = c.execute('SELECT COUNT(*) n FROM movements').fetchone()['n']
+        movements_count = c.execute('SELECT COUNT(*) n FROM movements m WHERE '+read_movement_clause(u)).fetchone()['n']
         low = c.execute('''SELECT COUNT(*) n FROM (SELECT i.id FROM items i LEFT JOIN batches b ON i.id=b.item_id
-                           WHERE i.active=1 AND i.min_stock>0 GROUP BY i.id HAVING COALESCE(SUM(b.on_hand),0)<i.min_stock)''').fetchone()['n']
-        soon = c.execute('''SELECT COUNT(*) n FROM batches WHERE on_hand>0 AND expiry_date IS NOT NULL
-                            AND expiry_date>=date('now') AND expiry_date<=date('now','+60 days')''').fetchone()['n']
+                           WHERE i.active=1 AND i.min_stock>0 AND '''+read_branch_clause(u)+''' GROUP BY i.id HAVING COALESCE(SUM(b.on_hand),0)<i.min_stock)''').fetchone()['n']
+        soon = c.execute('''SELECT COUNT(*) n FROM batches b JOIN items i ON i.id=b.item_id WHERE b.on_hand>0 AND b.expiry_date IS NOT NULL
+                            AND b.expiry_date>=date('now') AND b.expiry_date<=date('now','+60 days') AND '''+read_branch_clause(u)+'''''').fetchone()['n']
         return {'items':total_items,'stock':total_units,'departments':dept,'movements':movements_count,'low_stock':low,'expiry_soon':soon}
 
 
@@ -1741,7 +1785,7 @@ def position_window():
 @app.get('/api/positions')
 def warehouse_positions(request: Request, expiry_before: str | None = None,
                         scarce_pct: str | None = None, surplus_pct: str | None = None):
-    get_user(request)  # Same authenticated viewing rights as the inventory.
+    u=get_user(request)
     today, default_end, _ = position_window()
     if expiry_before not in (None, ''):
         if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', expiry_before):
@@ -1772,7 +1816,7 @@ def warehouse_positions(request: Request, expiry_before: str | None = None,
                    i.category, i.unit, i.annual_need, COALESCE(SUM(b.on_hand), 0) AS stock,
                    COUNT(b.id) AS lot_count
             FROM items i LEFT JOIN batches b ON b.item_id = i.id
-            WHERE (i.active = 1 OR i.auto_inactive=1)
+            WHERE (i.active = 1 OR i.auto_inactive=1) AND '''+read_branch_clause(u)+'''
             GROUP BY i.id
             HAVING COALESCE(SUM(b.on_hand), 0) <= 0
             ORDER BY i.branch, i.name COLLATE NOCASE, i.id
@@ -1783,13 +1827,13 @@ def warehouse_positions(request: Request, expiry_before: str | None = None,
                    b.batch_no, b.expiry_date, b.unit_price_fils,
                    b.on_hand AS stock
             FROM batches b JOIN items i ON i.id=b.item_id
-            WHERE i.active=1 AND b.on_hand > 0
+            WHERE i.active=1 AND b.on_hand > 0 AND '''+read_branch_clause(u)+'''
               AND b.expiry_date >= ? AND b.expiry_date < ?
             ORDER BY b.expiry_date ASC, i.name COLLATE NOCASE, b.id
         ''', (today, end_exclusive))]
         expired_stock = c.execute('''
             SELECT COUNT(*) AS lots FROM batches b JOIN items i ON i.id=b.item_id
-            WHERE i.active=1 AND b.on_hand>0 AND b.expiry_date IS NOT NULL
+            WHERE i.active=1 AND b.on_hand>0 AND b.expiry_date IS NOT NULL AND '''+read_branch_clause(u)+'''
               AND b.expiry_date < ?
         ''', (today,)).fetchone()['lots']
         # Ratio compares usable, dated, unexpired stock against MONTHLY need.
@@ -1800,7 +1844,7 @@ def warehouse_positions(request: Request, expiry_before: str | None = None,
                    COALESCE(SUM(CASE WHEN b.active=1 AND b.expiry_date >= ? THEN b.on_hand ELSE 0 END), 0) AS stock,
                    COALESCE(SUM(b.on_hand), 0) AS physical_stock
             FROM items i LEFT JOIN batches b ON b.item_id = i.id
-            WHERE (i.active=1 OR i.auto_inactive=1)
+            WHERE (i.active=1 OR i.auto_inactive=1) AND '''+read_branch_clause(u)+'''
             GROUP BY i.id ORDER BY i.branch, i.name COLLATE NOCASE, i.id
         ''', (today,))]
     scarce, surplus, without_annual = [], [], 0
@@ -1857,11 +1901,11 @@ def notification_snapshot(request: Request):
             JOIN batches x ON x.id=l.batch_id WHERE x.item_id=i.id AND m.kind='OUT' AND l.direction=-1
             AND COALESCE(m.route,'') NOT IN ('recovery_undo','recovery_redo')
             AND NOT EXISTS (SELECT 1 FROM movement_reversals r WHERE r.original_line_id=l.id AND r.redo_line_id IS NULL)) last_out
-            FROM items i JOIN batches b ON b.item_id=i.id WHERE i.active=1 AND i.created_at<?
+            FROM items i JOIN batches b ON b.item_id=i.id WHERE i.active=1 AND i.created_at<? AND """+read_branch_clause(u)+"""
             GROUP BY i.id HAVING SUM(b.on_hand)>0 AND (last_out IS NULL OR last_out<?)
             ORDER BY last_out, i.name, i.id""", (cutoff_utc,cutoff_utc))]
         pending = [dict(r) for r in c.execute("""SELECT m.id,m.code,m.created_at,m.paper_ref,m.dispatch_ref,d.name department_name
-            FROM movements m LEFT JOIN departments d ON d.id=m.department_id WHERE m.paperwork_pending=1
+            FROM movements m LEFT JOIN departments d ON d.id=m.department_id WHERE m.paperwork_pending=1 AND """+read_movement_clause(u)+"""
             ORDER BY m.id DESC""")]
     return {'as_of':positions['as_of'], 'expiry_last_included':positions['expiry_last_included'],
             'scarce_pct':positions['scarce_pct'], 'dormant_since':cutoff.isoformat(),
@@ -1883,7 +1927,7 @@ def list_users(request: Request):
     u = get_user(request)
     permit(u,'users')
     with db(readonly=True) as c:
-        return [dict(x) | {'is_ultra_admin': is_ultra_admin(x)} for x in c.execute('''SELECT id,username,full_name,role,branch,is_active,must_change_password,created_at,custom_access
+        return [dict(x) | {'is_ultra_admin': is_ultra_admin(x), 'assigned_branches': assigned_branches(x)} for x in c.execute('''SELECT id,username,full_name,role,branch,is_active,must_change_password,created_at,custom_access,branch_access
                                                FROM users ORDER BY is_active DESC,id''')]
 
 
@@ -1893,11 +1937,11 @@ def user_profile_for_admin(user_id: int, request: Request):
     if u['role'] != 'admin':
         err(403, 'Only administrators can view employee profile details')
     with db(readonly=True) as c:
-        row = c.execute('''SELECT id,username,full_name,role,branch,email,phone,age,job_title,is_active
+        row = c.execute('''SELECT id,username,full_name,role,branch,branch_access,email,phone,age,job_title,is_active
                              FROM users WHERE id=?''' , (user_id,)).fetchone()
         if row is None:
             err(404, 'User not found')
-        return dict(row)
+        return dict(row) | {'assigned_branches':assigned_branches(row)}
 
 
 @app.post('/api/users')
@@ -1914,16 +1958,16 @@ async def create_user(request: Request):
     role = str(d.get('role',''))
     if role not in ROLES:
         err(422,'Select a valid role')
-    branch = user_branch_from_request(role, d.get('branch'))
+    branch, branch_access = user_branch_selection(role, d)
     access = normalize_access(role,d.get('custom_access'))
     password = str(d.get('password',''))
     if not 8<=len(password)<=128:
         err(422,'New account password must contain 8 to 128 characters')
     try:
         with db() as c:
-            new_id = c.execute('''INSERT INTO users(username,password_hash,full_name,role,branch,created_at,must_change_password,custom_access)
-                                  VALUES (?,?,?,?,?,?,1,?)''', (username,pw_hash(password),name,role,branch,now(),access)).lastrowid
-            audit(c,u['id'],'USER_CREATED',{'id':new_id,'username':username,'role':role,'branch':branch,'custom_access':access})
+            new_id = c.execute('''INSERT INTO users(username,password_hash,full_name,role,branch,created_at,must_change_password,custom_access,branch_access)
+                                  VALUES (?,?,?,?,?,?,1,?,?)''', (username,pw_hash(password),name,role,branch,now(),access,branch_access)).lastrowid
+            audit(c,u['id'],'USER_CREATED',{'id':new_id,'username':username,'role':role,'branch':branch,'custom_access':access,'branch_access':branch_access})
             return {'ok':True,'id':new_id}
     except sqlite3.IntegrityError:
         err(409,'Username already exists')
@@ -1945,17 +1989,17 @@ async def edit_user(user_id: int, request: Request):
         role = str(d.get('role', target['role']))
         if role not in ROLES:
             err(422,'Invalid role')
-        branch = user_branch_from_request(role, d.get('branch', target['branch']))
+        branch, branch_access = user_branch_selection(role, d, target)
         access = normalize_access(role,d['custom_access']) if 'custom_access' in d else (target['custom_access'] if role==target['role'] else None)
         active = 1 if d.get('is_active',bool(target['is_active'])) else 0
         if target['role']=='admin' and (role!='admin' or not active):
             active_admins = c.execute("SELECT COUNT(*) n FROM users WHERE role='admin' AND is_active=1").fetchone()['n']
             if active_admins<=1:
                 err(409,'You cannot remove the last active administrator')
-        c.execute('UPDATE users SET role=?,branch=?,is_active=?,custom_access=? WHERE id=?',(role,branch,active,access,user_id))
-        if role != target['role'] or branch != target['branch'] or not active or access != target['custom_access']:
+        c.execute('UPDATE users SET role=?,branch=?,is_active=?,custom_access=?,branch_access=? WHERE id=?',(role,branch,active,access,branch_access,user_id))
+        if role != target['role'] or branch != target['branch'] or not active or access != target['custom_access'] or branch_access != target['branch_access']:
             c.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
-        audit(c,u['id'],'USER_UPDATED',{'id':user_id,'role':role,'branch':branch,'active':bool(active), 'before': {'role':target['role'],'branch':target['branch'],'is_active':target['is_active'],'custom_access':target['custom_access']}, 'after':{'role':role,'branch':branch,'is_active':active,'custom_access':access}})
+        audit(c,u['id'],'USER_UPDATED',{'id':user_id,'role':role,'branch':branch,'active':bool(active), 'before': {'role':target['role'],'branch':target['branch'],'is_active':target['is_active'],'custom_access':target['custom_access'],'branch_access':target['branch_access']}, 'after':{'role':role,'branch':branch,'is_active':active,'custom_access':access,'branch_access':branch_access}})
     return {'ok':True}
 
 
@@ -2601,6 +2645,9 @@ def audit_edit_reapply(c,user,original_audit_id,*,redo,reason):
         else:
             current=c.execute('SELECT custom_access FROM users WHERE id=?',(detail['id'],)).fetchone()
             if current and current[0] is not None: err(409,'Custom permissions changed since this older event')
+    if table=='users':
+        if 'branch_access' in before and 'branch_access' in after: keys=keys+('branch_access',)
+        elif c.execute('SELECT branch_access FROM users WHERE id=?',(detail['id'],)).fetchone()[0] is not None: err(409,'Branch permissions changed since this older event')
     if any(k not in before or k not in after for k in keys):
         err(409,'Audit snapshots are incomplete')
     oid=int(detail['id'])
