@@ -950,7 +950,7 @@ function editItem(it=null){
  const form=$('#entityForm');form.classList.add('item-form-grid');
  form.dataset.originalBranch=it?.branch||'';form.dataset.originalUnit=it?.unit||'';
  const dlg=form.closest('.modal-body');
- dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">BT 1.6</span>');
+ dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">BT 1.16</span>');
  syncItemBranchFields(form,it?.category||selectedBookParts.join('|'),it?.unit||'');
  syncOpeningBalanceFields(form);
  window.HWLang?.apply();
@@ -1006,7 +1006,7 @@ function quickReceiptForNewItem(itemId, ctx){
 function editDept(it=null){modalOpen(it?'Edit department':'Add department','Departments are distribution destinations, not separate inventory locations.',
  field('Department name',`<input name="name" class="db-input" required value="${E(it?.name||'')}" placeholder="Emergency Department">`)+(it?field('Status',`<select class="db-select" name="active"><option value="1" ${it.active?'selected':''}>Active</option><option value="0" ${!it.active?'selected':''}>Inactive</option></select>`):''),
  `department:${it?.id||'new'}`)}
-const accessActions={item_delete:['حذف الأصناف غير المستخدمة','Delete unused items'],item_write:['إضافة وتعديل الأصناف','Add and edit items'],department_write:['إدارة الأقسام','Manage departments'],receive:['تسجيل الوارد','Record receipts'],issue:['تسجيل الصادر والمناقلات','Record issues and transfers'],return_stock:['تسجيل المرتجعات','Record returns'],paperwork:['إكمال المستندات الطارئة','Complete emergency paperwork'],adjust:['تسويات المخزون','Stock adjustments'],opening_stock:['تسجيل الرصيد الافتتاحي','Record opening stock']};
+const accessActions={item_delete:['حذف الأصناف','Delete items'],item_write:['إضافة وتعديل الأصناف','Add and edit items'],department_write:['إدارة الأقسام','Manage departments'],receive:['تسجيل الوارد','Record receipts'],issue:['تسجيل الصادر والمناقلات','Record issues and transfers'],return_stock:['تسجيل المرتجعات','Record returns'],paperwork:['إكمال المستندات الطارئة','Complete emergency paperwork'],adjust:['تسويات المخزون','Stock adjustments'],opening_stock:['تسجيل الرصيد الافتتاحي','Record opening stock']};
 const accessTabs={inventory:['مخزون الأصناف','Inventory'],movements:['حركة المخزن','Movement history'],item_movement:['حركة الأصناف','Item movements'],departments:['الأقسام','Departments'],positions:['المواقف','Statements'],reports:['التقارير','Reports']};
 const accessText=(ar,en)=>window.HWLang?.get()==='en'?en:ar;
 function presetAccess(role){return {tabs:Object.keys(accessTabs),actions:role==='viewer'?[]:role==='operator'?['receive','issue','return_stock','paperwork']:Object.keys(accessActions).filter(x=>x!=='item_delete')};}
@@ -1321,7 +1321,7 @@ document.addEventListener('click',async e=>{
   if($$('[data-opening-lot]',form).length>1){row.remove();refreshOpeningLotNumbers(form)}return;
  }
  const n=e.target.closest('[data-new]');if(n){inlineNewItem=null;if(n.dataset.new==='item')editItem();if(n.dataset.new==='dept')editDept();if(n.dataset.new==='user')createUser();return}
- const del=e.target.closest('[data-delete-item]');if(del){if(!confirm(accessText('حذف الصنف نهائياً؟ يسمح فقط بحذف صنف بلا رصيد أو حركات.','Permanently delete this item? Only unused, zero-stock items can be deleted.')))return;try{await api('/api/items/'+del.dataset.deleteItem,{method:'DELETE'});await refreshData();showPage(view);toast(accessText('تم حذف الصنف','Item deleted'));}catch(err){toast(err.message,'error')}return;}
+ const del=e.target.closest('[data-delete-item]');if(del){if(!confirm(accessText('حذف الصنف من الدليل؟ سيُزال من القوائم النشطة وقد يُؤرشف إذا كان له سجل سابق.','Delete this item from the catalog? It will be removed from active lists and may be archived if it has historical records.')))return;try{const res=await api('/api/items/'+del.dataset.deleteItem,{method:'DELETE'});await refreshData();showPage(view);toast(res?.archived ? accessText('تمت أرشفة الصنف وإخفاؤه من القوائم النشطة','Item archived from active lists') : accessText('تم حذف الصنف','Item deleted'));}catch(err){toast(err.message,'error')}return;}
  const item=e.target.closest('[data-edit-item]');if(item){editItem(cache.items.find(x=>x.id===Number(item.dataset.editItem)));return}
  const dep=e.target.closest('[data-edit-dept]');if(dep){editDept(cache.departments.find(x=>x.id===Number(dep.dataset.editDept)));return}
  const uu=e.target.closest('[data-edit-user]');if(uu){editUser(cache.users.find(x=>x.id===Number(uu.dataset.editUser)));return}

@@ -52,7 +52,7 @@ BACKUPS.mkdir(exist_ok=True)
 DB_LOCK = threading.RLock()
 SCHEMA_VERSION = 13
 # App release is distinct from the SQLite schema version (no destructive migration).
-APP_RELEASE = 'BT 1.6'
+APP_RELEASE = 'BT 1.16'
 # The installation owner is selected by server configuration, never by staff role editing.
 OWNER_USERNAME = os.getenv('WAREHOUSE_ULTRA_ADMIN_USERNAME', 'enki').strip().lower() or 'enki'
 BRANCHES = ('medication', 'medical_supplies', 'surgical_instruments')
@@ -1186,12 +1186,16 @@ def delete_unused_item(item_id:int, request:Request):
         item=c.execute('SELECT * FROM items WHERE id=?',(item_id,)).fetchone()
         if not item: err(404,'Item not found')
         restrict_branch(u,item['branch'])
-        if c.execute('SELECT 1 FROM batches WHERE item_id=? AND on_hand<>0',(item_id,)).fetchone() or c.execute('SELECT 1 FROM movement_lines l JOIN batches b ON b.id=l.batch_id WHERE b.item_id=?',(item_id,)).fetchone():
-            err(409,'Cannot delete items with stock or movement history. Deactivate the item instead.')
+        has_history = c.execute('SELECT 1 FROM movement_lines l JOIN batches b ON b.id=l.batch_id WHERE b.item_id=? LIMIT 1',(item_id,)).fetchone()
+        if has_history:
+            c.execute('UPDATE items SET active=0, auto_inactive=1 WHERE id=?',(item_id,))
+            c.execute('UPDATE batches SET active=0 WHERE item_id=?',(item_id,))
+            audit(c,u['id'],'ITEM_ARCHIVED_DELETE',{'id':item_id,'before':dict(item),'reason':'historical_item_preserved'})
+            return {'ok':True,'archived':True}
         c.execute('DELETE FROM batches WHERE item_id=?',(item_id,))
         c.execute('DELETE FROM items WHERE id=?',(item_id,))
         audit(c,u['id'],'ITEM_DELETED',{'id':item_id,'before':dict(item)})
-    return {'ok':True}
+    return {'ok':True,'archived':False}
 
 
 @app.get('/api/batches')
