@@ -132,11 +132,11 @@ const lotStats=(it)=>{
  for(const b of lots){const q=Number(b.on_hand)||0;if(q<0)continue;physical+=q;
   if(!b.expiry_date)unknown+=q;
   else if(b.expiry_date<today)expired+=q;
-  else{usable+=q;if(q>0&&(!next||b.expiry_date<next))next=b.expiry_date;}
+  else if(b.active!==0){usable+=q;if(q>0&&(!next||b.expiry_date<next))next=b.expiry_date;}
  }
  return {lots,physical,usable,expired,unknown,next};
 };
-const lotStatus=b=>b.expiry_date&&b.expiry_date<todayBaghdad()?'Expired':!b.expiry_date?'Expiry unknown':b.on_hand>0?'Available':'Empty';
+const lotStatus=b=>b.active===0?'Inactive':b.expiry_date&&b.expiry_date<todayBaghdad()?'Expired':!b.expiry_date?'Expiry unknown':b.on_hand>0?'Available':'Empty';
 const rowSearchText=(it)=>normalizeItemSearch([itemSearchText(it),...lotForItem(it).flatMap(b=>[b.batch_no,b.expiry_date,String(b.unit_price_fils??'')])].join(' '));
 const itemById=id=>cache.items.find(i=>Number(i.id)===Number(id));
 const headerFor=k=>COLS.find(c=>c[0]===k)?.[1]||k;
@@ -161,7 +161,7 @@ function itemColumn(it,stat,key,context){
   case 'generic':return E(it.generic_name||'—');
   case 'aliases':return E(it.information||'—');
   case 'reference':return `${E(it.initial_batch_no||'—')}<div class="tiny">${E(it.expiry_date||'—')}</div>`;
-  case 'status':return badge(it.active?'Active':'Inactive',it.active?'blue':'danger');
+  case 'status':return badge(it.active?'Active':it.auto_inactive?'Out of stock (zero)':'Inactive',it.active?'blue':'danger');
   case 'percent':return pct==null?'—':`${N(pct)}%`;
   case 'matched':return context?.matches==null?'—':`${N(context.matches)} lots`;
   case 'actions':return canEditBranch(it.branch)?`<button type="button" class="mini-edit" data-edit-item="${it.id}">Edit</button>`:'—';
@@ -179,10 +179,10 @@ function fullItemPanel(it,stat){
   ['Total stock',`${N(stat.physical)} ${unitLabel(it.unit)}`],['Usable / unexpired',`${N(stat.usable)} ${unitLabel(it.unit)}`],
   ['Expired stock',`${N(stat.expired)} ${unitLabel(it.unit)}`],['No expiry recorded',`${N(stat.unknown)} ${unitLabel(it.unit)}`]];
  const lots=[...stat.lots].sort((a,b)=>(a.expiry_date||'9999-12-31').localeCompare(b.expiry_date||'9999-12-31')||a.id-b.id);
- const lotRows=lots.map((b,i)=>`<tr><td><span class="lot-row-index">${N(i+1)}</span></td><td><strong>${E(b.batch_no)}</strong><div class="tiny">Lot ID ${N(b.id)}</div></td><td>${E(b.manufacture_date||'—')}</td><td>${E(b.expiry_date||'—')}</td><td><strong>${N(b.on_hand)}</strong> ${E(unitLabel(it.unit))}</td><td>${priceLabel(b.unit_price_fils)}</td><td>${badge(lotStatus(b),lotStatus(b)==='Expired'?'danger':lotStatus(b)==='Expiry unknown'?'warning':'blue')}</td></tr>`);
+ const lotRows=lots.map((b,i)=>`<tr><td><span class="lot-row-index">${N(i+1)}</span></td><td><strong>${E(b.batch_no)}</strong><div class="tiny">Lot ID ${N(b.id)}</div></td><td>${E(b.manufacturer||'—')}</td><td>${E(b.manufacture_date||'—')}</td><td>${E(b.expiry_date||'—')}</td><td><strong>${N(b.on_hand)}</strong> ${E(unitLabel(it.unit))}</td><td>${priceLabel(b.unit_price_fils)}</td><td>${badge(lotStatus(b),['Expired','Inactive'].includes(lotStatus(b))?'danger':lotStatus(b)==='Expiry unknown'?'warning':'blue')}${canEditBranch(it.branch)?` <button type="button" class="db-btn secondary small" data-lot-status="${b.id}" data-active="${b.active===0?1:0}">${b.active===0?'Activate lot':'Deactivate lot'}</button>`:''}</td></tr>`);
  return `<div class="expanded-item-panel"><div class="expanded-header"><h3>All stored lots — ${E(it.trade_name||it.name)}</h3><span class="lot-summary-count">${N(lots.length)} stored lot(s)</span></div>
  <p class="lot-table-intro">Every lot is listed separately with its own expiry date, remaining quantity and stored unit price—even when batch numbers repeat.</p>
- ${lots.length?table(['#','Batch number','Manufacture date','Expiry date','Remaining quantity','Stored lot price','Status'],lotRows):msg('No lots registered','This product has not been received yet.')}
+ ${lots.length?table(['#','Batch number','Manufacturer','Manufacture date','Expiry date','Remaining quantity','Stored lot price','Status'],lotRows):msg('No lots registered','This product has not been received yet.')}
  <button type="button" class="expanded-secondary-toggle" data-toggle-item-extra="${it.id}" aria-controls="item-extra-${it.id}" aria-expanded="${expandedFullInfo.has(it.id)}">
    <span>Full item information &amp; movement history</span><span class="expanded-extra-chevron" aria-hidden="true">${expandedFullInfo.has(it.id)?'▴':'▾'}</span>
  </button>
@@ -305,7 +305,16 @@ async function refreshData(){
   if(can('users'))cache.users=await api('/api/users');
 }
 const selectOptions = (items,selected='',placeholder='Select one')=>`<option value="">${E(placeholder)}</option>`+items.map(o=>`<option value="${E(o.value)}" ${String(o.value)===String(selected)?'selected':''}>${E(o.label)}</option>`).join('');
-const itemOptions = ()=>selectOptions(cache.items.filter(x=>x.active&&inMyBranch(x.branch)).map(x=>({value:x.id,label:`${x.sku} · ${x.trade_name?x.trade_name+' / ':''}${x.name} (${unitLabel(x.unit)})`})),'','Select product');
+const shipmentItemLabel=x=>`${x.trade_name?x.trade_name+' / ':''}${x.name} · ${x.sku} (${unitLabel(x.unit)})${x.active?'':x.auto_inactive?' · '+(window.HWLang?.t('Out of stock (zero)')||'Out of stock (zero)'):' · '+(window.HWLang?.t('Inactive')||'Inactive')}`;
+const itemOptions = (book='',inactive=false,branch='')=>selectOptions(cache.items.filter(x=>book&&x.category===book&&(!branch||x.branch===branch)&&(x.active||inactive)&&inMyBranch(x.branch)).map(x=>({value:x.id,label:shipmentItemLabel(x)})),'','Select product');
+function shipmentBookOptions(){const branches=BRANCHES.filter(([b])=>inMyBranch(b));return '<option value="">Select a book / register</option>'+branches.map(([b])=>`<optgroup label="${E(branchName(b))}">${[...new Set([...booksFor(b),...legacyBooksFor(b)])].map(n=>`<option value="${E(b+'|'+n)}">${E(n)}</option>`).join('')}</optgroup>`).join('');}
+function shipmentItemFields(mode){return `<div class="shipment-book-field db-field"><span>Register book</span><select class="db-select" data-shipment-book required>${shipmentBookOptions()}</select><input type="hidden" data-key="book"><input type="hidden" data-key="book_branch"><input type="hidden" data-key="include_inactive" value="0"></div><div class="db-field shipment-product-field"><span>Product</span><label class="shipment-inactive"><input type="checkbox" data-shipment-inactive> <span>Include inactive products</span></label><div class="shipment-picker" data-shipment-picker><button type="button" class="db-select shipment-picker-trigger" data-shipment-trigger aria-expanded="false" disabled><span data-shipment-caption>Select a book / register</span><span>▾</span></button><select data-key="item_id" ${mode==='issue'?'data-issue-product':''} hidden tabindex="-1" aria-hidden="true"><option value="">Select product</option></select><div class="shipment-picker-popup" data-shipment-popup hidden><input type="search" class="db-input" data-shipment-search placeholder="Search products..." aria-label="Search products" autocomplete="off"><div data-shipment-options class="shipment-picker-options"></div></div></div>${inlineItemButton(mode)}</div>`;}
+function closeShipmentPicker(picker){if(!picker)return;picker.querySelector('[data-shipment-popup]').hidden=true;picker.querySelector('[data-shipment-trigger]').setAttribute('aria-expanded','false');}
+function updateShipmentCaption(line){const sel=line?.querySelector('select[data-key="item_id"]');if(!sel)return;const caption=line.querySelector('[data-shipment-caption]');if(caption)caption.textContent=sel.value?sel.selectedOptions[0].textContent:(line.querySelector('[data-shipment-book]')?.value?'Select product':'Select a book / register');window.HWLang?.apply();}
+function renderShipmentChoices(picker){const line=picker.closest('.ship-line'),q=normalizeItemSearch(picker.querySelector('[data-shipment-search]').value),sel=picker.querySelector('select');const matches=[...sel.options].filter(o=>o.value&&(!q||rowSearchText(itemById(Number(o.value))).includes(q)||normalizeItemSearch(o.textContent).includes(q)));picker.querySelector('[data-shipment-options]').innerHTML=matches.length?matches.map(o=>`<button type="button" data-shipment-option="${E(o.value)}" class="dept-option" aria-pressed="${o.selected}">${E(o.textContent)}</button>`).join(''):'<p class="muted-hint">No matching products</p>';window.HWLang?.apply();}
+function syncShipmentItems(line,keep=false){const bookSel=line?.querySelector('[data-shipment-book]'),sel=line?.querySelector('select[data-key="item_id"]');if(!bookSel||!sel)return;const [branch,...rest]=bookSel.value.split('|'),book=rest.join('|'),old=keep?sel.value:'';line.querySelector('[data-key="book"]').value=book;line.querySelector('[data-key="book_branch"]').value=branch;line.querySelector('[data-key="include_inactive"]').value=line.querySelector('[data-shipment-inactive]').checked?'1':'0';sel.innerHTML=itemOptions(book,!!line.querySelector('[data-shipment-inactive]')?.checked,branch);sel.value=old;if(!sel.value)sel.value='';line.querySelector('[data-shipment-trigger]').disabled=!book;updateShipmentCaption(line);if(line.matches('.issue-detailed'))syncIssueProduct(line);else if(!keep||old!==sel.value)prefillReceiptPrice(line);}
+function selectShipmentItem(line,id){const item=itemById(Number(id));if(!item||!line?.querySelector('[data-shipment-book]'))return;line.querySelector('[data-shipment-book]').value=item.branch+'|'+item.category;if(!item.active)line.querySelector('[data-shipment-inactive]').checked=true;syncShipmentItems(line);const sel=line.querySelector('select[data-key="item_id"]');sel.value=String(id);updateShipmentCaption(line);if(line.matches('.issue-detailed'))syncIssueProduct(line);else prefillReceiptPrice(line);}
+
 // Searchable dropdown with the search box INSIDE the expanded department menu.
 // The submitted value is always a real department ID; typed text alone cannot select a department.
 let deptPickerCounter=0;
@@ -341,7 +350,7 @@ function selectDepartment(picker,option){
  closeDepartmentPicker(picker);picker.querySelector('[data-dept-trigger]')?.focus();
 }
 
-const batchOptions = (includeExpired=false)=>selectOptions(cache.batches.filter(x=>inMyBranch(x.branch)&&x.item_active&&x.on_hand>0&&(includeExpired||!x.expiry_date||x.expiry_date>=todayBaghdad())).map(x=>({value:x.id,label:`${x.item_name} · Batch ${x.batch_no} · ${N(x.on_hand)} ${unitLabel(x.unit)} · Exp ${x.expiry_date||'N/A'} · ${priceLabel(x.unit_price_fils)}`})),'','Select batch');
+const batchOptions = (includeExpired=false,includeInactive=false,positive=false)=>selectOptions(cache.batches.filter(x=>inMyBranch(x.branch)&&(x.item_active||(includeInactive&&x.item_auto_inactive&&positive))&&(x.on_hand>0||positive)&&(includeExpired||!x.expiry_date||x.expiry_date>=todayBaghdad())).map(x=>({value:x.id,label:`${x.item_name} · Batch ${x.batch_no} · ${N(x.on_hand)} ${unitLabel(x.unit)} · Exp ${x.expiry_date||'N/A'} · ${priceLabel(x.unit_price_fils)}`})),'','Select batch');
 const field=(label,input,help='')=>`<label class="db-field"><span>${E(label)}</span>${input}${help?`<small>${E(help)}</small>`:''}</label>`;
 const inp=(name,placeholder='',type='text',other='')=>`<input class="db-input" name="${name}" placeholder="${E(placeholder)}" type="${type}" ${other}>`;
 const head=(title,desc,actions='')=>`<div class="db-head"><div><span class="eyebrow">Main hospital warehouse / Live workspace</span><h1>${E(title)}</h1><p>${E(desc)}</p></div>${actions?`<div class="db-actions">${actions}</div>`:''}</div>`;
@@ -466,11 +475,11 @@ function filterDepartmentTable(){const input=$('#departmentFilter'),results=$('#
 // V4.18: dedicated item and department shipment timelines.
 function itemMovements(){
  return `${head('Item movements','Choose any registered item to inspect every incoming, outgoing, opening-balance, return and adjustment document it appeared in.')}
- ${panel('All registered items',`<div class="db-toolbar">${inp('item-movement-search','Search item, scientific name, batch or alias...','search','id="itemMovementSearch"')}</div><div id="itemMovementResults"></div>`,'history')}`;
+ ${panel('All registered items',`<div class="db-toolbar">${inp('item-movement-search','Search item, scientific name, batch or alias...','search','id="itemMovementSearch"')}<label class="include-inactive"><input type="checkbox" id="movementIncludeInactive"><span>Include inactive products</span></label></div><div id="itemMovementResults"></div>`,'history')}`;
 }
 function filterItemMovements(){
  const q=normalizeItemSearch($('#itemMovementSearch')?.value||'');
- const matched=cache.items.filter(it=>!q||rowSearchText(it).includes(q));
+ const matched=cache.items.filter(it=>(it.active||$('#movementIncludeInactive')?.checked)&&(!q||rowSearchText(it).includes(q)));
  const rows=(items,start)=>items.map((it,i)=>{
   const stat=lotStats(it);
   return `<tr><td><span class="item-row-number">${N(start+i+1)}</span></td><td><strong>${E(it.trade_name||it.name)}</strong><div class="tiny">${E(it.name)} · ${E(it.sku)}</div></td><td>${E(branchName(it.branch))}</td><td>${E(it.category)}</td><td>${N(stat.physical)} ${E(unitLabel(it.unit))}</td><td>${N(stat.lots.length)}</td><td><button class="db-btn secondary small" data-open-item-shipments="${it.id}">Track movements</button></td></tr>`;
@@ -558,10 +567,10 @@ async function loadMovementPage(){
 // In shipment menus, an authorized item editor can create a missing catalog item without leaving the draft.
 const inlineItemButton = mode => can('item_write') && (user.role==='admin'||user.branch)
  ? `<button type="button" class="db-btn secondary small inline-item-button" data-inline-item="${mode}">+ Register item not in list</button>` : '';
-const receiveLine=()=>`<div class="ship-line receive-priced" data-receive-line>
-${field('Product',`<select class="db-select" data-key="item_id" required>${itemOptions()}</select>${inlineItemButton('receive')}`)}
+const receiveLine=(isReturn=false)=>`<div class="ship-line receive-priced" data-receive-line>
+${shipmentItemFields('receive')}
 ${field('Batch number',`<input class="db-input" data-key="batch_no" placeholder="e.g. LOT-24A" required maxlength="90">`)}
-${field('Expiry date',`<input class="db-input" type="date" data-key="expiry_date">`)}
+${field('Expiry date',`<input class="db-input" type="date" data-key="expiry_date" ${isReturn?'required':''}>`)}
 ${field('Quantity',`<input class="db-input" type="number" data-key="qty" min="1" step="1" required placeholder="0">`)}
 ${field('Price — IQD',`<input class="db-input" data-key="price_dinars" type="number" min="0" max="999999999" step="1" required placeholder="0">`)}
 ${field('Price — fils',`<input class="db-input" data-key="price_fils_component" type="number" min="0" max="999" step="1" required placeholder="0">`)}
@@ -570,18 +579,18 @@ function prefillReceiptPrice(line){
  const id=Number(line?.querySelector('[data-key="item_id"]')?.value);
  const item=cache.items.find(x=>x.id===id);
  const price=item?.price_fils;
- if(!line||price==null)return;
+ if(!line)return;
  const d=line.querySelector('[data-key="price_dinars"]'),f=line.querySelector('[data-key="price_fils_component"]');
- if(d)d.value=String(Math.floor(price/1000));
- if(f)f.value=String(price%1000);
+ if(d)d.value=price==null?'':String(Math.floor(price/1000));
+ if(f)f.value=price==null?'':String(price%1000);
 }
 // Outgoing issues: select a product THEN an exact received lot. The lot supplies
 // the authoritative batch number and expiry; the issue's dinar/fils snapshot may
 // be edited without mutating the original receipt lot price.
 const issueLine=(includeExpired=false)=>includeExpired
- ? `<div class="ship-line issue legacy-issue" data-issue-line data-allow-expired="1">${field('Select product batch',`<select class="db-select" data-key="batch_id" required>${batchOptions(true)}</select>`)}${field('Quantity',`<input class="db-input" type="number" data-key="qty" min="1" step="1" required placeholder="0">`)}<button class="db-btn danger small" type="button" data-remove-line>×</button></div>`
+ ? `<div class="ship-line issue legacy-issue" data-issue-line data-allow-expired="1">${field('Select product batch',`<select class="db-select" data-key="batch_id" required>${batchOptions(true)}</select>`)}<label class="shipment-inactive"><input type="checkbox" data-adjust-inactive><span>Include inactive products</span></label>${field('Quantity',`<input class="db-input" type="number" data-key="qty" min="1" step="1" required placeholder="0">`)}<button class="db-btn danger small" type="button" data-remove-line>×</button></div>`
  : `<div class="ship-line issue-detailed" data-issue-line data-allow-expired="0">
- ${field('Product',`<select class="db-select" data-key="item_id" data-issue-product required>${itemOptions()}</select>${inlineItemButton('issue')}`)}
+ ${shipmentItemFields('issue')}
  ${field('Expiration date',`<select class="db-select" data-issue-expiry-picker required><option value="">Select product first</option></select>`)}
  ${field('Batch / lot',`<input type="hidden" data-key="batch_id" data-issue-batch required><input class="db-input" data-issue-batch-display readonly aria-label="Selected batch number"><select class="db-select" data-issue-same-date-lot hidden aria-label="Choose lot for shared expiry date"></select>`)}
  ${field('Quantity',`<input type="number" class="db-input" data-key="qty" data-issue-qty min="1" step="1" required placeholder="0">`)}
@@ -600,7 +609,7 @@ const fefoDateDays=(expiry)=>{
  const iso=t=>Date.UTC(...t.split('-').map(Number).map((v,i)=>i===1?v-1:v));
  return Math.round((iso(expiry)-iso(todayBaghdad()))/86400000);
 };
-const eligibleLots=(itemId)=>cache.batches.filter(b=>b.item_id===itemId&&b.item_active&&inMyBranch(b.branch)&&b.on_hand>0&&(!b.expiry_date||b.expiry_date>=todayBaghdad())).sort(fefoSort);
+const eligibleLots=(itemId)=>cache.batches.filter(b=>b.item_id===itemId&&b.item_active&&b.active!==0&&inMyBranch(b.branch)&&b.on_hand>0&&(!b.expiry_date||b.expiry_date>=todayBaghdad())).sort(fefoSort);
 function fefoWarningDetails(form){
  const lines=$$('[data-issue-line].issue-detailed',form),planned=new Map(),itemMap=new Map(),warnings=[];
  for(const line of lines){
@@ -647,7 +656,7 @@ function updateFefoNotices(form=$('#issueForm')){
  const wrap=form.querySelector('[data-fefo-override-wrap]');
  if(wrap){wrap.hidden=!warnings.length;const reason=wrap.querySelector('[name="fefo_override_reason"]');if(reason)reason.required=!!warnings.length;}
  const top=form.querySelector('[data-fefo-summary]');
- if(top){const urgent=cache.batches.filter(b=>b.on_hand>0&&b.item_active&&inMyBranch(b.branch)&&b.expiry_date&&b.expiry_date>=todayBaghdad()&&fefoDateDays(b.expiry_date)<=60);
+ if(top){const urgent=cache.batches.filter(b=>b.on_hand>0&&b.item_active&&b.active!==0&&inMyBranch(b.branch)&&b.expiry_date&&b.expiry_date>=todayBaghdad()&&fefoDateDays(b.expiry_date)<=60);
   top.textContent=ar?`قاعدة الصرف: الأقرب انتهاءً أولاً (FEFO). توجد ${urgent.length} وجبة صالحة تنتهي خلال ٦٠ يوماً في المخزن.`:
   `Issue earliest-expiring usable lots first (FEFO). ${urgent.length} usable lot(s) expire within 60 days.`;
  }
@@ -732,12 +741,13 @@ function syncIncomingRoute(form){
  for(const [key,yes] of Object.entries(active)){
   const wrapper=form.querySelector(`[data-${key}]`);if(!wrapper)continue;
   wrapper.hidden=!yes;
-  wrapper.querySelectorAll('input,select,textarea').forEach(el=>{if(!el.readOnly){el.disabled=!yes;el.required=yes&&el.name!=='notes'} });
+  wrapper.querySelectorAll('input,select,textarea').forEach(el=>{if(!el.readOnly){el.disabled=!yes;el.required=yes&&!!el.name&&el.name!=='notes'&&el.type!=='hidden'} });
  }
  const refLabel=form.querySelector('[data-in-ref] .db-field>span');
- if(refLabel)refLabel.textContent=({pharmacy_receipt:'Receipt / order paper number',purchase_receipt:'Purchase receipt number',external_transfer_in:'External transfer order number',internal_return:'Original department order number'})[route];
+ if(refLabel)refLabel.textContent=({pharmacy_receipt:'Receipt / order paper number',purchase_receipt:'Purchase receipt number',external_transfer_in:'External transfer order number',internal_return:'Original department order number (if available)'})[route];
+ if(route==='internal_return'){const ref=form.querySelector('[name="paper_ref"]');if(ref)ref.required=false;}
  const container=form.querySelector('#receiptLines');const wasReturn=container?.dataset.returnMode==='1';const isReturn=route==='internal_return';
- if(container&&wasReturn!==isReturn){container.innerHTML=isReturn?issueLine(true):receiveLine();container.dataset.returnMode=isReturn?'1':'0';}
+ if(container&&wasReturn!==isReturn){container.innerHTML=receiveLine(isReturn);container.dataset.returnMode=isReturn?'1':'0';}
  const title=form.querySelector('.shipment-lines-title');if(title)title.textContent=isReturn?'Returned product batches':'Received product batches';
  window.HWLang?.apply();
 }
@@ -884,6 +894,7 @@ function modalClose(){const el=$('#entityModal');el.classList.remove('open');el.
 function openingLotRow(index){
  return `<div class="opening-lot-row" data-opening-lot><div class="opening-lot-header"><strong>Opening lot ${N(index+1)}</strong><button class="db-btn secondary small" type="button" data-remove-opening-lot title="Remove this lot" ${index===0?'disabled':''}>Remove</button></div><div class="db-grid opening-balance-grid">
  ${field('Batch / lot number',`<input data-opening-key="batch_no" class="db-input" maxlength="90" placeholder="e.g. LOT-001" required>`)}
+ ${field('Manufacturer company',`<input data-opening-key="manufacturer" class="db-input" maxlength="160" placeholder="Company name">`)}
  ${field('Manufacture date (optional)',`<input data-opening-key="manufacture_date" class="db-input" type="date">`)}
  ${field('Expiration date',`<input data-opening-key="expiry_date" class="db-input" type="date" required>`)}
  ${field('Opening quantity',`<input data-opening-key="opening_qty" class="db-input" type="number" min="1" max="100000000" step="1" inputmode="numeric" required>`)}
@@ -896,7 +907,7 @@ function refreshOpeningLotNumbers(form){
  rows.forEach((row,i)=>{row.querySelector('.opening-lot-header strong').textContent=`Opening lot ${N(i+1)}`;row.querySelector('[data-remove-opening-lot]').disabled=rows.length===1;});
 }
 function editItem(it=null){
- const b=it?.branch||user.branch||'';
+ const selectedBook=inlineNewItem?.line?.querySelector('[data-shipment-book]')?.value||'';const [selectedBranch,...selectedBookParts]=selectedBook.split('|');const b=it?.branch||selectedBranch||user.branch||'';
  const legacyWarn=it?.category&&!approvedBook(it.branch,it.category)?`<small class="legacy-book-warning">Existing category: ${E(it.category)} — please choose an approved book for this branch.</small>`:'';
  const wide=s=>s.replace('class="db-field"','class="db-field wide"');
  const f=[
@@ -918,7 +929,7 @@ function editItem(it=null){
   f.push(field('Reference expiry (optional)',`<input name="expiry_date" class="db-input" type="date" value="${E(it.expiry_date||'')}">`));
   f.push(field('Reference price — IQD',`<input name="price_dinars" class="db-input" type="number" min="0" max="999999999" step="1" value="${it.price_fils==null?'':Math.floor(it.price_fils/1000)}">`));
   f.push(field('Reference price — fils',`<input name="price_fils_component" class="db-input" type="number" min="0" max="999" step="1" value="${it.price_fils==null?'':it.price_fils%1000}">`));
-  f.push(wide(field('Active status',`<select class="db-select" name="active"><option value="1" ${it.active?'selected':''}>Active</option><option value="0" ${!it.active?'selected':''}>Inactive</option></select>`)));
+  f.push(wide(field('Active status',`<select class="db-select" name="stock_status"><option value="auto" ${it.active||it.auto_inactive?'selected':''}>Automatic stock status</option><option value="manual" ${!it.active&&!it.auto_inactive?'selected':''}>Manually inactive</option></select>`)));
  }else if(can('opening_stock')){
   f.push(`<div class="db-field wide opening-balance-choice"><label class="opening-balance-label"><input type="checkbox" name="opening_balance" value="1" data-opening-balance><span>Opening balance</span></label><small>Tick only for stock already physically in the warehouse. The opening quantity will be recorded once in movement history.</small></div>`);
   f.push(`<div class="opening-balance-fields wide" data-opening-fields hidden>
@@ -932,8 +943,8 @@ function editItem(it=null){
  const form=$('#entityForm');form.classList.add('item-form-grid');
  form.dataset.originalBranch=it?.branch||'';form.dataset.originalUnit=it?.unit||'';
  const dlg=form.closest('.modal-body');
- dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">BT 1.0</span>');
- syncItemBranchFields(form,it?.category||'',it?.unit||'');
+ dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">TB 1.1</span>');
+ syncItemBranchFields(form,it?.category||selectedBookParts.join('|'),it?.unit||'');
  syncOpeningBalanceFields(form);
  window.HWLang?.apply();
 }
@@ -967,13 +978,7 @@ function syncItemBranchFields(form, previousBook='', previousUnit=''){
  window.HWLang?.apply();
 }
 function reloadShipmentDropdowns(){
- $$('[data-receive-line] select[data-key="item_id"]').forEach(sel=>{const saved=sel.value;sel.innerHTML=itemOptions();sel.value=saved;});
- $$('[data-issue-line]').forEach(line=>{
-  const item= line.querySelector('[data-issue-product]');
-  if(item){const selected=item.value;item.innerHTML=itemOptions();item.value=selected;syncIssueProduct(line);}
-  else{const sel=line.querySelector('[data-key="batch_id"]');const saved=sel.value;sel.innerHTML=batchOptions(true);sel.value=saved;}
- });
- window.HWLang?.apply();
+ $$('.ship-line').forEach(line=>{if(line.querySelector('[data-shipment-book]'))syncShipmentItems(line,true);else{const sel=line.querySelector('select[data-key="batch_id"]');if(sel){const saved=sel.value;sel.innerHTML=batchOptions(true);sel.value=saved;}}});window.HWLang?.apply();
 }
 function quickReceiptForNewItem(itemId, ctx){
  const item=cache.items.find(i=>i.id===itemId);
@@ -1016,7 +1021,7 @@ function resetUser(it){modalOpen('Reset password: '+it.username,'This resets the
  field('New temporary password (8+ characters)',inp('password','','password','required minlength="8"')),
  `reset:${it.id}`,'Reset password')}
 function extractLines(container,type){return $$(`[data-${type}-line]`,container).map(el=>{
-  let line={};$$('[data-key]',el).forEach(n=>line[n.dataset.key]=n.value.trim());return line;
+  let line={};$$('[data-key]',el).forEach(n=>line[n.dataset.key]=n.value.trim());if(el.querySelector('[data-shipment-book]')&&(!line.book||!line.item_id))throw Error('Choose a book and product for every shipment line');return line;
 })}
 async function submitEntity(form){const type=form.dataset.entity, [entity,id]=type.split(':');const d=Object.fromEntries(new FormData(form).entries());
  if(entity==='paperwork'){
@@ -1029,7 +1034,7 @@ async function submitEntity(form){const type=form.dataset.entity, [entity,id]=ty
   modalClose();await refreshData();reloadShipmentDropdowns();
   if(ctx?.line?.isConnected){
    const b=cache.batches.find(x=>x.item_id===Number(id)&&x.batch_no===d.batch_no&&x.expiry_date===d.expiry_date&&x.unit_price_fils===Number(d.price_dinars)*1000+Number(d.price_fils_component)&&x.on_hand>0);
-   if(b){const product=ctx.line.querySelector('[data-issue-product]');if(product){product.value=String(id);syncIssueProduct(ctx.line,b.id)}else{const select=ctx.line.querySelector('select[data-key="batch_id"]');if(select)select.value=String(b.id)}}
+   if(b){const product=ctx.line.querySelector('[data-issue-product]');if(product){selectShipmentItem(ctx.line,id);syncIssueProduct(ctx.line,b.id)}else{const select=ctx.line.querySelector('select[data-key="batch_id"]');if(select)select.value=String(b.id)}}
   }
   inlineNewItem=null;
   toast(`Incoming receipt ${r.code} saved. New batch selected for distribution.`);
@@ -1041,7 +1046,7 @@ async function submitEntity(form){const type=form.dataset.entity, [entity,id]=ty
    const lot={};$$('[data-opening-key]',row).forEach(input=>lot[input.dataset.openingKey]=input.value.trim());return lot;
   });
  }
- if(entity==='item'){if(id!=='new')d.active=d.active==='1';createdItem=await api(id==='new'?'/api/items':'/api/items/'+id,{method:id==='new'?'POST':'PATCH',data:d})}
+ if(entity==='item'){createdItem=await api(id==='new'?'/api/items':'/api/items/'+id,{method:id==='new'?'POST':'PATCH',data:d})}
  else if(entity==='department'){if(id!=='new')d.active=d.active==='1';await api(id==='new'?'/api/departments':'/api/departments/'+id,{method:id==='new'?'POST':'PATCH',data:d})}
  else if(entity==='user'){d.custom_access=d.role!=='admin'&&form.querySelector('[data-custom-toggle]')?.checked?Object.fromEntries(['tabs','actions'].map(k=>[k,$$(`[data-access-kind="${k}"]:checked`,form).map(x=>x.value)])):null;if(id!=='new')d.is_active=d.is_active==='1';await api(id==='new'?'/api/users':'/api/users/'+id,{method:id==='new'?'POST':'PATCH',data:d})}
  else if(entity==='reset'){await api('/api/users/'+id+'/reset-password',{method:'POST',data:d})}
@@ -1050,14 +1055,14 @@ async function submitEntity(form){const type=form.dataset.entity, [entity,id]=ty
  if(ctx?.line?.isConnected){
   reloadShipmentDropdowns();
   if(ctx.mode==='receive'){
-   const sel=ctx.line.querySelector('select[data-key="item_id"]');if(sel)sel.value=String(createdItem.id);
+   selectShipmentItem(ctx.line,createdItem.id);
    const batch=ctx.line.querySelector('[data-key="batch_no"]');if(batch&&d.batch_no)batch.value=d.batch_no;
    const expiry=ctx.line.querySelector('[data-key="expiry_date"]');if(expiry&&d.expiry_date)expiry.value=d.expiry_date;
    prefillReceiptPrice(ctx.line);
    inlineNewItem=null;toast('Item registered. Add its received quantity to the shipment.');
   }else if(ctx.mode==='issue'){
    const product=ctx.line.querySelector('[data-issue-product]');
-   if(product){product.value=String(createdItem.id);syncIssueProduct(ctx.line,createdItem.opening_batch_id||undefined);}
+   if(product){selectShipmentItem(ctx.line,createdItem.id);syncIssueProduct(ctx.line,createdItem.opening_batch_id||undefined);}
    if(createdItem.opening_batch_id){inlineNewItem=null;toast('Opening balance recorded. The new batch is available for shipment.');}
    else if(can('receive')){quickReceiptForNewItem(createdItem.id,ctx);toast('Item registered with zero stock. Record an incoming receipt to issue it.');}else{inlineNewItem=null;toast('Item registered with zero stock. Ask an authorized employee to record the receipt.');}
   }
@@ -1292,6 +1297,10 @@ document.addEventListener('click',async e=>{
  const option=e.target.closest('[data-dept-option]');if(option){selectDepartment(option.closest('[data-dept-picker]'),option);return}
  if(!e.target.closest('[data-dept-picker]'))document.querySelectorAll('[data-dept-picker]').forEach(closeDepartmentPicker);
  const pending=e.target.closest('[data-complete-paperwork]');if(pending){completeMovementPapers(cache.movements.find(m=>m.id===Number(pending.dataset.completePaperwork)));return}
+ const shipTrigger=e.target.closest('[data-shipment-trigger]');if(shipTrigger){const picker=shipTrigger.closest('[data-shipment-picker]'),popup=picker.querySelector('[data-shipment-popup]');if(!popup.hidden){closeShipmentPicker(picker);return;}$$('[data-shipment-picker]').forEach(closeShipmentPicker);popup.hidden=false;shipTrigger.setAttribute('aria-expanded','true');picker.querySelector('[data-shipment-search]').value='';renderShipmentChoices(picker);picker.querySelector('[data-shipment-search]').focus();return;}
+ const shipOption=e.target.closest('[data-shipment-option]');if(shipOption){const picker=shipOption.closest('[data-shipment-picker]'),line=picker.closest('.ship-line'),sel=picker.querySelector('select');sel.value=shipOption.dataset.shipmentOption;updateShipmentCaption(line);closeShipmentPicker(picker);sel.dispatchEvent(new Event('change',{bubbles:true}));picker.querySelector('[data-shipment-trigger]').focus();return;}
+ if(!e.target.closest('[data-shipment-picker]'))$$('[data-shipment-picker]').forEach(closeShipmentPicker);
+ const lotToggle=e.target.closest('[data-lot-status]');if(lotToggle){if(!confirm(window.HWLang?.t(lotToggle.dataset.active==='1'?'Activate lot':'Deactivate lot')||'Change lot status?'))return;try{await api('/api/batches/'+lotToggle.dataset.lotStatus+'/status',{method:'PATCH',data:{active:lotToggle.dataset.active==='1'}});await refreshData();if(view==='positions')filterStatement();else filterInventory();toast('Lot status updated');}catch(err){toast(err.message,'error')}return;}
  const inline=e.target.closest('[data-inline-item]');
  if(inline){inlineNewItem={mode:inline.dataset.inlineItem,line:inline.closest('.ship-line')};editItem();return}
  const addOpening=e.target.closest('[data-add-opening-lot]');if(addOpening){
@@ -1315,7 +1324,7 @@ document.addEventListener('click',async e=>{
  if(e.target.closest('[data-close-modal]')){if($('#entityForm')?.dataset.entity?.startsWith('quickreceipt:'))toast('Item saved, but it cannot be issued until incoming stock is recorded.','error');modalClose();inlineNewItem=null;return}
  const priority=e.target.closest('[data-fefo-pick]');if(priority){const line=priority.closest('[data-issue-line]');const select=line?.querySelector('[data-issue-batch]');if(select){const preferred=Number(priority.dataset.fefoPick);const lot=cache.batches.find(b=>b.id===preferred);const expiry=line.querySelector('[data-issue-expiry-picker]');if(expiry)expiry.value=lot?.expiry_date||'unknown';syncIssueExpiry(line,preferred);}return;}
  if(e.target.closest('[data-remove-line]')){const line=e.target.closest('.ship-line');const parent=line.parentElement;if(parent.children.length>1)line.remove();else toast('At least one line is required','error');updateFefoNotices();return}
- const add=e.target.closest('[data-add]');if(add){const type=add.dataset.add;if(type==='receive'){$('#receiptLines').insertAdjacentHTML('beforeend',$('#receiptLines').dataset.returnMode==='1'?issueLine(true):receiveLine());}else $(`#${type==='issue'?'issueLines':'adjustLines'}`).insertAdjacentHTML('beforeend',issueLine(type!=='issue'));return}
+ const add=e.target.closest('[data-add]');if(add){const type=add.dataset.add;if(type==='receive'){$('#receiptLines').insertAdjacentHTML('beforeend',receiveLine($('#receiptLines').dataset.returnMode==='1'));}else $(`#${type==='issue'?'issueLines':'adjustLines'}`).insertAdjacentHTML('beforeend',issueLine(type!=='issue'));return}
  if(e.target.closest('#downloadBackup')){downloadBackup();return}
  const cloudRestore=e.target.closest('[data-cloud-restore]');if(cloudRestore&&user?.is_ultra_admin){
   const id=cloudRestore.dataset.cloudRestore;
@@ -1334,7 +1343,7 @@ document.addEventListener('submit',async e=>{
  try{
   if(form.id==='entityForm')await submitEntity(form);
   if(form.id==='recoveryForm')await submitRecovery(form);
-  if(form.id==='receiveForm')await postShipment('IN',form,extractLines($('#receiptLines'),$('#receiptLines').dataset.returnMode==='1'?'issue':'receive'));
+  if(form.id==='receiveForm')await postShipment('IN',form,extractLines($('#receiptLines'),'receive'));
   if(form.id==='issueForm')await postShipment('OUT',form,extractLines($('#issueLines'),'issue'));
   if(form.id==='adjustForm')await postShipment(new FormData(form).get('kind'),form,extractLines($('#adjustLines'),'issue'));
   if(form.id==='profileForm'){
@@ -1373,13 +1382,13 @@ document.addEventListener('input',e=>{if(e.target.id==='itemFilter'){resetPage('
  if(e.target.id==='departmentFilter'){resetPage('departments');filterDepartmentTable();}
  if(e.target.id==='itemMovementSearch'){resetPage('item_movement');filterItemMovements();}
  if(e.target.matches('#issueForm [data-issue-qty]'))updateFefoNotices();
- if(e.target.matches('[data-dept-search]'))filterDeptPicker(e.target.closest('[data-dept-picker]'));});
+ if(e.target.matches('[data-shipment-search]'))renderShipmentChoices(e.target.closest('[data-shipment-picker]'));if(e.target.matches('[data-dept-search]'))filterDeptPicker(e.target.closest('[data-dept-picker]'));});
 document.addEventListener('change',async e=>{
  if(e.target.matches('[data-pager-size]')){const key=e.target.dataset.pagerSize,sz=Number(e.target.value);if(PAGE_SIZES.includes(sz)){pageState(key).size=sz;resetPage(key);refreshPagedView(key);}return;}
  if(e.target.id==='statementBranch'){
   const book=$('#statementBook');if(book){book.innerHTML=filterBookOptions(e.target.value);book.value='';}filterStatement();}
  if(e.target.id==='statementBook'||e.target.id==='statementSort')filterStatement();
- if(e.target.id==='itemStockStatus'||e.target.id==='itemSort'||e.target.id==='itemIncludeInactive'){resetPage('inventory');filterInventory();}
+ if(e.target.id==='itemStockStatus'||e.target.id==='itemSort'||e.target.id==='itemIncludeInactive'){if(e.target.id==='itemIncludeInactive'&&e.target.checked)$('#itemStockStatus').value='all';resetPage('inventory');filterInventory();}if(e.target.matches('#adjustForm [name="kind"],#adjustForm [data-adjust-inactive]')){$$('#adjustForm [data-issue-line]').forEach(line=>{const sel=line.querySelector('[data-key="batch_id"]'),old=sel.value;sel.innerHTML=batchOptions(true,line.querySelector('[data-adjust-inactive]').checked,$('#adjustForm [name="kind"]').value==='ADJUST_PLUS');sel.value=old;if(!sel.value)sel.value='';});}if(e.target.id==='movementIncludeInactive'){resetPage('item_movement');filterItemMovements();}if(e.target.matches('[data-shipment-book],[data-shipment-inactive]')){syncShipmentItems(e.target.closest('.ship-line'),e.target.matches('[data-shipment-inactive]'));}
  if(e.target.id==='statementExpiryBefore'){
   const old=statementExpiryBefore;
   statementExpiryBefore=e.target.value;
@@ -1439,6 +1448,7 @@ $('#globalSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){route('inv
 $('#entityModal').addEventListener('click',e=>{if(e.target.id==='entityModal')modalClose()});
 window.addEventListener('hashchange',()=>{if(user)showPage(location.hash.slice(1))});
 document.addEventListener('keydown',e=>{
+ const shipSearch=e.target.closest('[data-shipment-search]');if(shipSearch&&e.key==='Enter'){e.preventDefault();const opts=shipSearch.closest('[data-shipment-picker]').querySelectorAll('[data-shipment-option]');if(opts.length===1)opts[0].click();return;}
  const search=e.target.closest('[data-dept-search]');
  if(search){const picker=search.closest('[data-dept-picker]');
   if(e.key==='Escape'){closeDepartmentPicker(picker);picker.querySelector('[data-dept-trigger]').focus();e.preventDefault();return;}
@@ -1450,7 +1460,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'||e.key===' '){selectDepartment(picker,option);e.preventDefault();return;}
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){const matches=[...picker.querySelectorAll('[data-dept-option]')].filter(el=>!el.hidden);const i=matches.indexOf(option);matches[Math.max(0,Math.min(matches.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.focus();e.preventDefault();return;}
  }
- if(e.key==='Escape'){closeNotifications();closeShipmentHistory();modalClose();inlineNewItem=null;closeMenu();$('#accountMenu').classList.remove('open');closeTour(false)}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#globalSearch').focus()}});
+ if(e.key==='Escape'){$$('[data-shipment-picker]').forEach(closeShipmentPicker);closeNotifications();closeShipmentHistory();modalClose();inlineNewItem=null;closeMenu();$('#accountMenu').classList.remove('open');closeTour(false)}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#globalSearch').focus()}});
 (async function boot(){try{
  user=await api('/api/me');csrf=user.csrf;
  $('#userName').textContent=user.full_name;$('#userRole').textContent=user.is_ultra_admin?'Ultra administrator':user.role[0].toUpperCase()+user.role.slice(1);

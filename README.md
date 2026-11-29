@@ -1,6 +1,6 @@
-# IMS — BT 1.0 (testing release)
+# IMS — TB 1.1 (testing release)
 
-Current release BT 1.0; SQLite schema 11. Historical version notes below remain for reference.
+Current release TB 1.1; SQLite schema 12. Historical version notes below remain for reference.
 
 # Hospital Warehouse IMS V4.28 — Analytics
 

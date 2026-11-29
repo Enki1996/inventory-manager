@@ -1,6 +1,8 @@
 /* The public website only. No access to stock, database or user sessions. */
 (function(){
   'use strict';
+  // Retain the HttpOnly session; only update public sign-in links if authenticated.
+  fetch('/api/me',{credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)return;document.querySelectorAll('a[href="/login.html"],a[href="login.html"]').forEach(a=>{a.href='/dashboard.html';});}).catch(()=>{});
   const nav=document.getElementById('siteNav');
   const button=document.querySelector('.menu-trigger');
   if(button && nav){

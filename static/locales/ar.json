@@ -1098,5 +1098,18 @@
   "Quick tour": "جولة سريعة",
   "Calculated against the monthly requirement. Scarce: below ${E(statementMode==='scarce'?threshold:DEFAULT_SCARCE_PERCENT)}%. Surplus: above ${E(statementMode==='surplus'?threshold:DEFAULT_SURPLUS_PERCENT)}%.": "يُحسب هذا وفق الاحتياج الشهري. الشحيح: أقل من النسبة المحددة. الفائض: أعلى من النسبة المحددة.",
   "Designed by": "تصميم",
-  "© 2026 IMS · المذخر · BT 1.0": "© 2026 IMS · المذخر · BT 1.0"
+  "© 2026 IMS · المذخر · TB 1.1": "© 2026 IMS · المذخر · TB 1.1",
+  "Search products...": "ابحث عن الصنف...",
+  "Search products": "بحث عن الأصناف",
+  "No matching products": "لا توجد أصناف مطابقة",
+  "Activate lot": "تفعيل الوجبة",
+  "Deactivate lot": "تعطيل الوجبة",
+  "Lot status updated": "تم تحديث حالة الوجبة",
+  "Automatic stock status": "تلقائي حسب الرصيد",
+  "Manually inactive": "غير نشط يدوياً",
+  "Original department order number (if available)": "رقم الطلب الأصلي للقسم (إن وجد)",
+  "Choose a book and product for every shipment line": "اختر السجل والصنف لكل مادة",
+  "Inactive lots cannot be issued": "لا يمكن صرف الوجبات غير النشطة",
+  "Enter the expiry date for returned stock": "أدخل تاريخ صلاحية المادة المرتجعة",
+  "Selected item does not belong to the selected book": "الصنف لا ينتمي إلى السجل المختار"
 }

@@ -50,9 +50,9 @@ DB = DATA / 'warehouse.sqlite3'
 BACKUPS = DATA / 'safety_backups'
 BACKUPS.mkdir(exist_ok=True)
 DB_LOCK = threading.RLock()
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 # App release is distinct from the SQLite schema version (no destructive migration).
-APP_RELEASE = 'BT 1.0'
+APP_RELEASE = 'TB 1.1'
 # The installation owner is selected by server configuration, never by staff role editing.
 OWNER_USERNAME = os.getenv('WAREHOUSE_ULTRA_ADMIN_USERNAME', 'enki').strip().lower() or 'enki'
 BRANCHES = ('medication', 'medical_supplies', 'surgical_instruments')
@@ -266,7 +266,7 @@ def opening_lot_details(data):
         qty = integer(row, 'opening_qty', 1, 100_000_000)
         price = price_from_fields(row)
         result.append({'batch_no':batch, 'expiry_date':expiry,
-                       'manufacture_date':manufacture, 'qty':qty,
+                       'manufacture_date':manufacture, 'manufacturer':validated_text(row,'manufacturer',required=False,max_len=160), 'qty':qty,
                        'unit_price_fils':price})
     return result
 
@@ -542,6 +542,27 @@ def migrate_custom_access(c):
     c.execute("UPDATE app_meta SET value=? WHERE key='schema_version'",(str(SCHEMA_VERSION),))
 
 
+def migrate_stock_status(c):
+    item_cols = {r[1] for r in c.execute('PRAGMA table_info(items)')}
+    if 'auto_inactive' not in item_cols:
+        c.execute('ALTER TABLE items ADD COLUMN auto_inactive INTEGER NOT NULL DEFAULT 0 CHECK(auto_inactive IN (0,1))')
+        c.execute("UPDATE items SET active=0,auto_inactive=1 WHERE active=1 AND NOT EXISTS (SELECT 1 FROM batches WHERE item_id=items.id AND on_hand>0)")
+    batch_cols = {r[1] for r in c.execute('PRAGMA table_info(batches)')}
+    if 'active' not in batch_cols:
+        c.execute('ALTER TABLE batches ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))')
+    if 'manufacturer' not in batch_cols:
+        c.execute("ALTER TABLE batches ADD COLUMN manufacturer TEXT NOT NULL DEFAULT ''")
+        c.execute("UPDATE batches SET manufacturer=COALESCE((SELECT manufacturer FROM items WHERE id=batches.item_id),'')")
+    for event, suffix in [('INSERT','insert'),('UPDATE OF on_hand','update')]:
+        c.execute(f"""CREATE TRIGGER IF NOT EXISTS stock_status_{suffix} AFTER {event} ON batches BEGIN
+            UPDATE items SET active=0,auto_inactive=1 WHERE id=NEW.item_id AND active=1
+              AND NOT EXISTS (SELECT 1 FROM batches WHERE item_id=NEW.item_id AND on_hand>0);
+            UPDATE items SET active=1,auto_inactive=0 WHERE id=NEW.item_id AND auto_inactive=1
+              AND EXISTS (SELECT 1 FROM batches WHERE item_id=NEW.item_id AND on_hand>0);
+        END""")
+    c.execute("CREATE TRIGGER IF NOT EXISTS stock_status_new_item AFTER INSERT ON items WHEN NEW.active=1 BEGIN UPDATE items SET active=0,auto_inactive=1 WHERE id=NEW.id; END")
+
+
 def init_db():
     with db() as c:
         c.executescript('''
@@ -651,6 +672,7 @@ def init_db():
         migrate_v9(c)
         migrate_recovery_v10(c)
         migrate_custom_access(c)
+        migrate_stock_status(c)
         seed_default_departments(c)
         count = c.execute('SELECT COUNT(*) n FROM users').fetchone()['n']
         if PUBLIC_DEPLOY and count > 0:
@@ -770,8 +792,12 @@ def terms_of_use_page():
 
 
 @app.get('/login.html')
-def login_page():
-    return FileResponse(STATIC / 'login.html')
+def login_page(request: Request):
+    try:
+        get_user(request)
+    except HTTPException:
+        return FileResponse(STATIC / 'login.html',headers={'Cache-Control':'no-store'})
+    return RedirectResponse('/dashboard.html',status_code=302,headers={'Cache-Control':'no-store'})
 
 
 @app.get('/print-report.html')
@@ -1039,9 +1065,9 @@ async def create_item(request: Request):
                 opening_code = f'OPEN-{move.lastrowid:06d}'
                 c.execute('UPDATE movements SET code=? WHERE id=?', (opening_code,move.lastrowid))
                 for lot in opening_lots:
-                    bid = c.execute('''INSERT INTO batches(item_id,batch_no,expiry_date,on_hand,created_at,unit_price_fils,manufacture_date)
-                        VALUES(?,?,?,?,?,?,?)''', (q.lastrowid,lot['batch_no'],lot['expiry_date'],
-                        lot['qty'],now(),lot['unit_price_fils'],lot['manufacture_date'])).lastrowid
+                    bid = c.execute('''INSERT INTO batches(item_id,batch_no,expiry_date,on_hand,created_at,unit_price_fils,manufacture_date,manufacturer)
+                        VALUES(?,?,?,?,?,?,?,?)''', (q.lastrowid,lot['batch_no'],lot['expiry_date'],
+                        lot['qty'],now(),lot['unit_price_fils'],lot['manufacture_date'],lot['manufacturer'] or manufacturer)).lastrowid
                     opening_batch_ids.append(bid)
                     c.execute('''INSERT INTO movement_lines(movement_id,batch_id,qty,direction,unit_price_fils)
                         VALUES(?,?,?,?,?)''', (move.lastrowid,bid,lot['qty'],1,lot['unit_price_fils']))
@@ -1106,12 +1132,16 @@ async def update_item(item_id: int, request: Request):
             if batch_no and not existing_batch:
                 c.execute('INSERT INTO batches(item_id,batch_no,expiry_date,created_at,unit_price_fils) VALUES(?,?,?,?,?)',
                           (item_id,batch_no,exp,now(),unit_price))
+            requested = d.get('stock_status')
+            manual = requested == 'manual' if requested in ('auto','manual') else (not boolean_flag(d['active'],'active') if 'active' in d else (not old['active'] and not old['auto_inactive']))
+            has_stock = bool(c.execute('SELECT 1 FROM batches WHERE item_id=? AND on_hand>0 LIMIT 1',(item_id,)).fetchone())
+            active, auto_inactive = (0,0) if manual else ((1,0) if has_stock else (0,1))
             c.execute('''UPDATE items SET sku=?,name=?,category=?,branch=?,unit=?,generic_name=?,trade_name=?,initial_batch_no=?,
-                         manufacturer=?,manufacture_date=?,expiry_date=?,information=?,price_fils=?,annual_need=?,active=? WHERE id=?''',
+                         manufacturer=?,manufacture_date=?,expiry_date=?,information=?,price_fils=?,annual_need=?,active=?,auto_inactive=? WHERE id=?''',
                       (sku,name,category,branch,unit,generic,trade,batch_no,manufacturer,mfg,exp,info,unit_price,annual_need,
-                       1 if d.get('active',True) else 0,item_id))
+                       active,auto_inactive,item_id))
             item_keys = ('sku','name','category','branch','unit','generic_name','trade_name','initial_batch_no',
-                         'manufacturer','manufacture_date','expiry_date','information','price_fils','annual_need','active')
+                         'manufacturer','manufacture_date','expiry_date','information','price_fils','annual_need','active','auto_inactive')
             new_snapshot = dict(c.execute('SELECT * FROM items WHERE id=?',(item_id,)).fetchone())
             audit(c, u['id'], 'ITEM_UPDATED', {'id':item_id,'sku':sku,'name':name,'trade_name':trade,
                   'branch':branch,'book_category':category,'unit':unit,'reference_batch_no':batch_no,
@@ -1126,10 +1156,26 @@ async def update_item(item_id: int, request: Request):
 def batches(request: Request):
     get_user(request)
     with db(readonly=True) as c:
-        return [dict(x) for x in c.execute('''SELECT b.id,b.item_id,b.batch_no,b.expiry_date,b.manufacture_date,b.on_hand,b.unit_price_fils,
-                                             i.sku,i.name item_name,i.unit,i.category,i.branch,i.active item_active
+        return [dict(x) for x in c.execute('''SELECT b.id,b.item_id,b.batch_no,b.expiry_date,b.manufacture_date,b.on_hand,b.unit_price_fils,b.active,b.manufacturer,
+                                             i.sku,i.name item_name,i.unit,i.category,i.branch,i.active item_active,i.auto_inactive item_auto_inactive
                                              FROM batches b JOIN items i ON i.id=b.item_id
                                              ORDER BY b.on_hand DESC,i.name,b.expiry_date''')]
+
+
+@app.patch('/api/batches/{batch_id}/status')
+async def update_batch_status(batch_id:int, request:Request):
+    u=get_user(request,require_csrf=True)
+    permit(u,'item_write')
+    d=await request.json()
+    if 'active' not in d: err(422,'Choose a lot status')
+    active=int(boolean_flag(d['active'],'active'))
+    with db() as c:
+        row=c.execute('SELECT b.*,i.branch FROM batches b JOIN items i ON i.id=b.item_id WHERE b.id=?',(batch_id,)).fetchone()
+        if not row: err(404,'Lot not found')
+        restrict_branch(u,row['branch'])
+        c.execute('UPDATE batches SET active=? WHERE id=?',(active,batch_id))
+        audit(c,u['id'],'LOT_STATUS_UPDATED',{'id':batch_id,'item_id':row['item_id'],'before':{'active':row['active']},'after':{'active':active}})
+    return {'ok':True}
 
 
 @app.get('/api/items/{item_id}/history')
@@ -1316,7 +1362,7 @@ def fefo_deviations(c: sqlite3.Connection, lines: list[dict[str, Any]]) -> list[
     for item_id in item_ids:
         lots = [dict(row) for row in c.execute("""SELECT b.id,b.batch_no,b.expiry_date,b.on_hand
             FROM batches b JOIN items i ON i.id=b.item_id
-            WHERE b.item_id=? AND b.on_hand>0 AND i.active=1
+            WHERE b.item_id=? AND b.on_hand>0 AND i.active=1 AND b.active=1
               AND (b.expiry_date IS NULL OR b.expiry_date>=?)
             ORDER BY CASE WHEN b.expiry_date IS NULL THEN 1 ELSE 0 END,
                      b.expiry_date, b.id""", (item_id, today))]
@@ -1403,7 +1449,7 @@ async def create_movement(request: Request):
     else:
         source = validated_text(d, 'source', required=False, max_len=180)
 
-    paper_required = kind in ('IN','OUT','RETURN') and not emergency
+    paper_required = kind in ('IN','OUT') and not emergency
     paper_ref = validated_text(d, 'paper_ref', required=paper_required, max_len=80)
     dispatch_required = (kind == 'RETURN' or (kind == 'OUT' and route == 'department_issue')) and not emergency
     dispatch_ref = validated_text(d, 'dispatch_ref', required=dispatch_required, max_len=80)
@@ -1441,14 +1487,16 @@ async def create_movement(request: Request):
         outgoing_price_overrides = 0
         for line in lines:
             qty = integer(line,'qty',1,100_000_000)
-            if kind == 'IN':
+            if kind == 'IN' or (kind == 'RETURN' and line.get('item_id') not in (None,'')):
                 iid = integer(line,'item_id',1)
                 batchno = validated_text(line,'batch_no',max_len=90)
                 exp = dated(line.get('expiry_date'))
-                item = c.execute('SELECT id,branch,price_fils FROM items WHERE id=? AND active=1', (iid,)).fetchone()
-                if not item:
+                item = c.execute('SELECT id,branch,category,price_fils,manufacturer,active,auto_inactive FROM items WHERE id=?', (iid,)).fetchone()
+                if not item or (not item['active'] and not item['auto_inactive'] and not boolean_flag(line.get('include_inactive'),'include_inactive')):
                     err(422, 'Selected item does not exist or is inactive')
                 restrict_branch(u, item['branch'])
+                if line.get('book') not in (None,'',item['category']) or line.get('book_branch') not in (None,'',item['branch']): err(422,'Selected item does not belong to the selected book')
+                if kind=='RETURN' and not exp: err(422,'Enter the expiry date for returned stock')
                 # A receipt's price belongs to its own inventory lot, not to the
                 # catalog-wide reference price and not to previous receipts.
                 received_price = receipt_line_price(line, item['price_fils'])
@@ -1457,17 +1505,19 @@ async def create_movement(request: Request):
                     AND COALESCE(unit_price_fils,-1)=COALESCE(?,-1)""",
                     (iid,batchno,exp,received_price)).fetchone()
                 batch_id = batch['id'] if batch else c.execute(
-                    'INSERT INTO batches(item_id,batch_no,expiry_date,created_at,unit_price_fils) VALUES(?,?,?,?,?)',
-                    (iid,batchno,exp,now(),received_price)).lastrowid
+                    'INSERT INTO batches(item_id,batch_no,expiry_date,created_at,unit_price_fils,manufacturer) VALUES(?,?,?,?,?,?)',
+                    (iid,batchno,exp,now(),received_price,item['manufacturer'])).lastrowid
             else:
                 batch_id = integer(line,'batch_id',1)
                 batch = c.execute('''SELECT b.id,b.expiry_date,b.item_id,b.batch_no,b.unit_price_fils,
-                                          i.branch,i.active item_active
+                                          i.branch,i.category,i.active item_active,i.auto_inactive,b.active lot_active
                                    FROM batches b JOIN items i ON i.id=b.item_id WHERE b.id=?''',
                                   (batch_id,)).fetchone()
-                if not batch or not batch['item_active']:
+                if not batch or (not batch['item_active'] and not (batch['auto_inactive'] and kind in ('RETURN','ADJUST_PLUS'))):
                     err(422,'Batch not found or product is inactive')
                 restrict_branch(u, batch['branch'])
+                if line.get('book') not in (None,'',batch['category']) or line.get('book_branch') not in (None,'',batch['branch']): err(422,'Selected item does not belong to the selected book')
+                if kind=='OUT' and not batch['lot_active']: err(409,'Inactive lots cannot be issued')
                 # If the outgoing UI sends a catalog product, it must match the
                 # exact selected lot. Never let mismatched product/lot pairs pass.
                 if kind == 'OUT' and line.get('item_id') not in (None, '') and integer(line, 'item_id', 1) != batch['item_id']:
@@ -1703,7 +1753,7 @@ def warehouse_positions(request: Request, expiry_before: str | None = None,
                    i.category, i.unit, i.annual_need, COALESCE(SUM(b.on_hand), 0) AS stock,
                    COUNT(b.id) AS lot_count
             FROM items i LEFT JOIN batches b ON b.item_id = i.id
-            WHERE i.active = 1
+            WHERE (i.active = 1 OR i.auto_inactive=1)
             GROUP BY i.id
             HAVING COALESCE(SUM(b.on_hand), 0) <= 0
             ORDER BY i.branch, i.name COLLATE NOCASE, i.id
@@ -1728,10 +1778,10 @@ def warehouse_positions(request: Request, expiry_before: str | None = None,
         balance_rows = [dict(r) for r in c.execute('''
             SELECT i.id AS item_id, i.sku, i.name, i.trade_name, i.generic_name,
                    i.information, i.branch, i.category, i.unit, i.annual_need,
-                   COALESCE(SUM(CASE WHEN b.expiry_date >= ? THEN b.on_hand ELSE 0 END), 0) AS stock,
+                   COALESCE(SUM(CASE WHEN b.active=1 AND b.expiry_date >= ? THEN b.on_hand ELSE 0 END), 0) AS stock,
                    COALESCE(SUM(b.on_hand), 0) AS physical_stock
             FROM items i LEFT JOIN batches b ON b.item_id = i.id
-            WHERE i.active=1
+            WHERE (i.active=1 OR i.auto_inactive=1)
             GROUP BY i.id ORDER BY i.branch, i.name COLLATE NOCASE, i.id
         ''', (today,))]
     scarce, surplus, without_annual = [], [], 0
@@ -2052,6 +2102,7 @@ def restore_backup_bytes(content, u, *, cloud_file_id=None):
                 if not {'movement_reversals','audit_field_reversals'}.issubset(tables_v10):
                     err(422, 'Backup declares V10 but is missing recovery tables')
             migrate_custom_access(verify)
+            migrate_stock_status(verify)
             seed_default_departments(verify)  # Older backups gain starter departments without deleting user records.
             verify.commit()
         except sqlite3.DatabaseError:
@@ -2490,6 +2541,11 @@ def audit_edit_reapply(c,user,original_audit_id,*,redo,reason):
     if not isinstance(before,dict) or not isinstance(after,dict):
         err(409,'Older audit records have no trustworthy before/after snapshot; cannot reverse')
     table,keys=RECOVER_EDIT_FIELDS[source['action']]
+    if table=='items':
+        if 'auto_inactive' in before and 'auto_inactive' in after: keys=keys+('auto_inactive',)
+        else:
+            current=c.execute('SELECT auto_inactive FROM items WHERE id=?',(detail['id'],)).fetchone()
+            if current and current[0]: err(409,'Item stock status changed since this older event')
     if table=='users':
         if 'custom_access' in before and 'custom_access' in after: keys=keys+('custom_access',)
         else:
@@ -2524,6 +2580,9 @@ def audit_edit_reapply(c,user,original_audit_id,*,redo,reason):
         c.execute(f'UPDATE {table} SET {set_clause} WHERE id=?', tuple(values[k] for k in keys)+(oid,))
     except sqlite3.IntegrityError:
         err(409,'Recovery conflicts with existing record constraints or names')
+    if table=='items':
+        c.execute('UPDATE items SET active=0,auto_inactive=1 WHERE id=? AND active=1 AND NOT EXISTS (SELECT 1 FROM batches WHERE item_id=? AND on_hand>0)',(oid,oid))
+        c.execute('UPDATE items SET active=1,auto_inactive=0 WHERE id=? AND auto_inactive=1 AND EXISTS (SELECT 1 FROM batches WHERE item_id=? AND on_hand>0)',(oid,oid))
     new_event='AUDIT_EDIT_REDO' if redo else 'AUDIT_EDIT_UNDO'
     audit(c,user['id'],new_event,{'source_audit_id':original_audit_id,'source_action':source['action'],
                                  'object_type':table,'object_id':oid,'reason':reason,'before':expected,'after':values})
