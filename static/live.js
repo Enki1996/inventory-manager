@@ -425,13 +425,20 @@ function movementRows(movements){return movements.map(m=>{
  });}
 // Expand a document without another database call. The existing /api/movements
 // response already contains every line for each returned receipt/issue.
+function voucherEligible(m){return ['IN','OUT','RETURN'].includes(m.kind)&&!['opening_balance','recovery_undo','recovery_redo'].includes(m.route);}
+function voucherLink(m){return voucherEligible(m)?`<a class="db-btn secondary small voucher-link" href="/static/print-voucher.html?id=${Number(m.id)}" target="_blank" rel="noopener">${notifText('طباعة السند','Print voucher')}</a>`:'';}
+function offerVoucher(r){
+ const d=document.getElementById('voucherPrompt');if(!d)return;
+ d.innerHTML=`<div class="voucher-prompt-content"><h2>${notifText('تم حفظ السند بنجاح','Voucher saved')}</h2><strong dir="ltr">${E(r.code)}</strong><p>${notifText('هل ترغب بطباعة السند الآن؟ يمكنك طباعته لاحقاً من سجل الحركات.','Print this voucher now? You can also reprint it from movement history.')}</p><div class="db-actions"><button class="db-btn secondary" type="button" data-voucher-later>${notifText('لاحقاً','Later')}</button><a class="db-btn voucher-link" href="/static/print-voucher.html?id=${Number(r.id)}" target="_blank" rel="noopener" data-voucher-now>${notifText('طباعة السند','Print voucher')}</a></div></div>`;
+ d.querySelector('[data-voucher-later]').onclick=()=>d.close();d.querySelector('[data-voucher-now]').onclick=()=>d.close();d.showModal();
+}
 function movementDetailsRow(m){
  const lines=Array.isArray(m.lines)?m.lines:[];
  const route=routeNames[m.route]||'Recorded movement',recipient=m.department_name||m.external_destination||m.source||'—';
  const headers=['#','Item','Batch','Manufacture date','Expiry','Qty','Price'];
  const body=lines.map((l,i)=>`<tr><td><span class="item-row-number">${N(i+1)}</span></td><td><strong>${E(l.item_name)}</strong><div class="tiny">${E(l.sku||'')}</div></td><td>${E(l.batch_no||'—')}</td><td>${E(l.manufacture_date||'—')}</td><td>${E(l.expiry_date||'—')}</td><td><strong>${N(l.qty)}</strong> ${E(unitLabel(l.unit))}</td><td>${priceLabel(l.unit_price_fils)}</td></tr>`).join('');
  const docs=[m.paper_ref?`<span><strong>Order:</strong> ${E(m.paper_ref)}</span>`:'',m.dispatch_ref?`<span><strong>Dispatch:</strong> ${E(m.dispatch_ref)}</span>`:'',m.authorization_ref?`<span><strong>Authorization:</strong> ${E(m.authorization_ref)}</span>`:''].filter(Boolean).join('');
- return `<tr class="movement-details-row" data-expanded-movement="${m.id}"><td colspan="6"><div class="movement-details-panel" role="region" aria-label="${E('Details for '+m.code)}"><div class="movement-details-header"><div><strong>${E(m.code)} · ${E(route)}</strong><span>${E(recipient)} · ${D(m.created_at)} · ${E(m.creator||'')}</span></div><span class="movement-detail-count">${N(lines.length)} item lines</span></div>${docs?`<div class="movement-document-refs">${docs}</div>`:''}<div class="db-table-wrap"><table class="db-table movement-lines-table"><thead><tr>${headers.map(h=>`<th>${E(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>${!lines.length?'<p class="muted-hint">No item lines found.</p>':''}</div></td></tr>`;
+ return `<tr class="movement-details-row" data-expanded-movement="${m.id}"><td colspan="6"><div class="movement-details-panel" role="region" aria-label="${E('Details for '+m.code)}"><div class="movement-details-header"><div><strong>${E(m.code)} · ${E(route)}</strong><span>${E(recipient)} · ${D(m.created_at)} · ${E(m.creator||'')}</span></div><span class="movement-detail-count">${N(lines.length)} item lines</span>${voucherLink(m)}</div>${docs?`<div class="movement-document-refs">${docs}</div>`:''}<div class="db-table-wrap"><table class="db-table movement-lines-table"><thead><tr>${headers.map(h=>`<th>${E(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>${!lines.length?'<p class="muted-hint">No item lines found.</p>':''}</div></td></tr>`;
 }
 function toggleMovementDetails(button){
  const row=button.closest('tr[data-movement-master]');if(!row)return;
@@ -507,7 +514,7 @@ function shipmentCard(m,scope){
  const recipient=m.department_name||m.external_destination||m.source||'—';
  const documents=[['Order number',m.paper_ref],['Dispatch document',m.dispatch_ref],['Source / destination',recipient],['Route',route],['Employee',m.operator],['Trusted pharmacist',m.trusted_pharmacist_name],['Authorization letter number',m.authorization_ref]].filter(([,v])=>!!v);
  const lines=(m.lines||[]).map((l,i)=>`<tr class="${scope.type==='item'&&l.item_id===scope.id?'selected-shipment-line':''}"><td><span class="item-row-number">${N(i+1)}</span></td><td>${E(l.trade_name||l.item_name)}<div class="tiny">${E(l.sku)}</div></td><td>${E(l.batch_no)}<div class="tiny">Lot ${N(l.lot_id)}</div></td><td>${E(l.manufacture_date||'—')}</td><td>${E(l.expiry_date||'—')}</td><td>${l.direction>0?'+':'−'}${N(l.qty)} ${E(unitLabel(l.unit))}</td><td>${priceLabel(l.unit_price_fils)}</td></tr>`);
- return `<article class="shipment-history-card"><div class="shipment-history-title"><div><strong>${E(m.code)}</strong><span class="tiny">${D(m.created_at)}</span></div>${badge(m.route==='opening_balance'?'Opening balance':direction?'Stock receipt voucher':'Stock issue voucher',color)}</div><div class="shipment-meta">${documents.map(([k,v])=>`<div><span>${E(k)}</span><strong>${E(v)}</strong></div>`).join('')}${m.paperwork_pending?'<div class="pending-paperwork">Emergency documents pending</div>':''}</div><div class="db-table-wrap">${table(['#','Product','Lot','Manufacture','Expiry','Quantity','Unit price'],lines)}</div>${m.notes?`<p class="shipment-notes">${E(m.notes)}</p>`:''}</article>`;
+ return `<article class="shipment-history-card"><div class="shipment-history-title"><div><strong>${E(m.code)}</strong><span class="tiny">${D(m.created_at)}</span></div>${badge(m.route==='opening_balance'?'Opening balance':direction?'Stock receipt voucher':'Stock issue voucher',color)}</div><div class="shipment-meta">${documents.map(([k,v])=>`<div><span>${E(k)}</span><strong>${E(v)}</strong></div>`).join('')}${m.paperwork_pending?'<div class="pending-paperwork">Emergency documents pending</div>':''}</div><div class="db-table-wrap">${table(['#','Product','Lot','Manufacture','Expiry','Quantity','Unit price'],lines)}</div>${m.notes?`<p class="shipment-notes">${E(m.notes)}</p>`:''}${voucherLink(m)}</article>`;
 }
 async function loadShipmentHistory(){
  const state=shipmentHistoryScope,el=$('#shipmentHistoryContent');if(!state||!el)return;
@@ -943,7 +950,7 @@ function editItem(it=null){
  const form=$('#entityForm');form.classList.add('item-form-grid');
  form.dataset.originalBranch=it?.branch||'';form.dataset.originalUnit=it?.unit||'';
  const dlg=form.closest('.modal-body');
- dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">TB 1.1</span>');
+ dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">TB 1.15</span>');
  syncItemBranchFields(form,it?.category||selectedBookParts.join('|'),it?.unit||'');
  syncOpeningBalanceFields(form);
  window.HWLang?.apply();
@@ -1084,7 +1091,7 @@ async function postShipment(kind,form,lines){
  }
  if(resolved==='IN'&&route==='external_transfer_in'){payload.trusted_pharmacist_name=obj.trusted_pharmacist_name||'';payload.authorization_ref=obj.authorization_ref||'';}
  const r=await api('/api/movements',{method:'POST',data:payload});
- await refreshData();routeToMovements();toast(`Saved ${r.code}. Warehouse balance updated.${r.paperwork_pending?' Paperwork is pending.':''}`);
+ try{await refreshData();}catch(err){toast(notifText('تم حفظ السند، تعذر تحديث العرض.','Voucher saved, but refreshing failed.'),'error');} routeToMovements(); if(['IN','OUT','RETURN'].includes(resolved))offerVoucher(r);else toast(`Saved ${r.code}. Warehouse balance updated.`);
 }
 function routeToMovements(){route('movements')}
 
@@ -1320,6 +1327,7 @@ document.addEventListener('click',async e=>{
  `<div class="staff-profile-details">${[['Username',u.username],['Full name',u.full_name],['Branch',u.branch||'All branches'],['Role',u.role],['Email',u.email],['Phone',u.phone],['Age',u.age],['Job title',u.job_title]].map(([name,value])=>`<div><span>${E(name)}</span><strong>${E(value??'—')}</strong></div>`).join('')}</div>`,'staff-readonly','Close');const readOnly=$('#entityForm');if(readOnly){readOnly.id='staffReadOnlyProfile';readOnly.querySelector('[type=submit]')?.remove();}}catch(err){toast(err.message,'error')}return;}
  const reset=e.target.closest('[data-reset-user]');if(reset){resetUser(cache.users.find(x=>x.id===Number(reset.dataset.resetUser)));return}
  if(e.target.closest('[data-close-notifications]')||e.target.id==='notificationModal'){closeNotifications();return;}
+ if(e.target.closest('[data-notif-refresh]')){openNotifications();return;}
  const notifGo=e.target.closest('[data-notif-go]');if(notifGo){closeNotifications();route(notifGo.dataset.notifGo);return;}
  if(e.target.closest('[data-close-modal]')){if($('#entityForm')?.dataset.entity?.startsWith('quickreceipt:'))toast('Item saved, but it cannot be issued until incoming stock is recorded.','error');modalClose();inlineNewItem=null;return}
  const priority=e.target.closest('[data-fefo-pick]');if(priority){const line=priority.closest('[data-issue-line]');const select=line?.querySelector('[data-issue-batch]');if(select){const preferred=Number(priority.dataset.fefoPick);const lot=cache.batches.find(b=>b.id===preferred);const expiry=line.querySelector('[data-issue-expiry-picker]');if(expiry)expiry.value=lot?.expiry_date||'unknown';syncIssueExpiry(line,preferred);}return;}
@@ -1420,21 +1428,23 @@ function syncUserBranchField(form){
 
 function filterMovements(){resetPage('movements');loadMovementPage();}
 
-function openNotifications(){
+const notifText=(ar,en)=>window.HWLang?.get()==='en'?en:ar;
+async function openNotifications(){
  const root=$('#notificationModal');if(!root)return;
- const today=todayBaghdad();const lots=cache.batches.filter(b=>b.on_hand>0&&b.item_active&&b.expiry_date);
- const expired=lots.filter(b=>b.expiry_date<today).sort(fefoSort);
- const near=lots.filter(b=>b.expiry_date>=today&&fefoDateDays(b.expiry_date)<=60).sort(fefoSort);
- const pending=cache.movements.filter(m=>m.paperwork_pending);
- const empty=cache.items.filter(it=>it.active&&lotStats(it).physical<=0);
- const card=(name,arr,action,limit=5)=>`<section class="notification-section"><header><strong>${E(name)}</strong><span class="notification-count">${N(arr.length)}</span></header><div class="notification-list">${arr.length?arr.slice(0,limit).map(action).join(''):'<p class="muted-hint">No current alerts</p>'}</div></section>`;
- root.innerHTML=`<div class="notification-dialog" role="dialog" aria-modal="true" aria-labelledby="notificationTitle"><div class="notification-header"><div><h2 id="notificationTitle">Notifications</h2><p class="muted-hint">Key warehouse alerts</p></div><button class="db-btn secondary small" type="button" data-close-notifications>Close ×</button></div><div class="notification-grid">
- ${card('Expired lots',expired,b=>`<div>${E(b.item_name)} · ${E(b.expiry_date)} · ${N(b.on_hand)}</div>`)}
- ${card('Expiring in 60 days',near,b=>`<div>${E(b.item_name)} · ${E(b.expiry_date)} · ${N(b.on_hand)}</div>`)}
- ${card('No stock',empty,it=>`<div>${E(it.trade_name||it.name)} · ${E(branchName(it.branch))}</div>`)}
- ${card('Pending paperwork',pending,m=>`<div>${E(m.code)} · ${E(m.paper_ref||'—')}</div>`)}
- </div><div class="notification-footer"><button class="db-btn secondary" type="button" data-notif-go="positions">View warehouse statements</button><button class="db-btn secondary" type="button" data-notif-go="movements">Movement History</button></div></div>`;
- root.classList.add('open');root.setAttribute('aria-hidden','false');root.querySelector('[data-close-notifications]')?.focus();window.HWLang?.apply();
+ root.innerHTML=`<div class="notification-dialog" role="dialog" aria-modal="true" aria-labelledby="notificationTitle"><div class="notification-header"><div><h2 id="notificationTitle">${notifText('الإشعارات','Notifications')}</h2><p class="muted-hint">${notifText('آخر حالة للمذخر','Current warehouse status')}</p></div><div class="db-actions"><button class="db-btn secondary small" type="button" data-notif-refresh>${notifText('تحديث','Refresh')}</button><button class="db-btn secondary small" type="button" data-close-notifications>${notifText('إغلاق','Close')} ×</button></div></div><div id="notifContent" class="notification-grid"><p>${notifText('جارٍ تحميل الإشعارات...','Loading alerts…')}</p></div><div class="notification-footer">${allowedTab('positions')?'<button class="db-btn secondary" type="button" data-notif-go="positions">'+notifText('المواقف','Warehouse statements')+'</button>':''}${allowedTab('movements')?'<button class="db-btn secondary" type="button" data-notif-go="movements">'+notifText('سجل الحركات','Movement history')+'</button>':''}</div></div>`;
+ root.classList.add('open');root.setAttribute('aria-hidden','false');root.querySelector('[data-close-notifications]')?.focus();
+ const content=root.querySelector('#notifContent');
+ try{const a=await api('/api/notifications');if(!content.isConnected)return;
+ const card=(title,rows,render,hint='')=>`<section class="notification-section"><header><strong>${E(title)}</strong><span class="notification-count">${N(rows.length)}</span></header>${hint?`<p class="muted-hint">${E(hint)}</p>`:''}<div class="notification-list">${rows.length?rows.map(render).join(''):`<p class="muted-hint">${notifText('لا توجد تنبيهات','No current alerts')}</p>`}</div></section>`;
+ const item=(r,detail)=>`<div><strong>${E(r.trade_name||r.name)}</strong><div class="tiny">${E(r.category||'—')} · ${E(r.sku||'')}</div><div>${detail}</div></div>`;
+ const qty=r=>`${N(r.stock)} ${E(unitLabel(r.unit))}`;
+ content.innerHTML=card(notifText('المواد المفقودة','Missing materials'),a.missing,r=>item(r,qty(r)))+
+ card(notifText('المواد قريبة النفاذ','Near-expiry materials'),a.near_expiry,r=>item(r,`${E(r.batch_no)} · ${E(r.expiry_date)} · ${qty(r)}`),notifText('حتى ','Through ')+a.expiry_last_included)+
+ card(notifText('المواد الشحيحة','Scarce materials'),a.scarce,r=>item(r,`${qty(r)} · ${E(r.percent_of_need)}%`),notifText('أقل من ','Below ')+a.scarce_pct+'% '+notifText('من الاحتياج الشهري','of monthly need'))+
+ card(notifText('المواد الراكدة','Dormant materials'),a.dormant,r=>item(r,`${qty(r)} · ${notifText('آخر صرف: ','Last issue: ')}${r.last_out?D(r.last_out):notifText('لا يوجد','None')}`),notifText('لم تُصرف منذ ','No issue since ')+a.dormant_since)+
+ card(notifText('أوراق طلبيات ناقصة','Pending paperwork'),a.pending,r=>`<div><strong>${E(r.code)}</strong><div>${E(r.department_name||'—')} · ${D(r.created_at)}</div><div>${E(r.paper_ref||'—')} / ${E(r.dispatch_ref||'—')}</div></div>`);
+ window.HWLang?.apply();
+ }catch(err){if(content.isConnected)content.innerHTML=`<p class="db-note warn">${E(err.message)}</p>`;}
 }
 function closeNotifications(){const root=$('#notificationModal');if(!root)return;root.classList.remove('open');root.setAttribute('aria-hidden','true');root.innerHTML=''}
 

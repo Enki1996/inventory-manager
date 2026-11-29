@@ -146,7 +146,7 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3 {
   font-family: var(--ims-heading-ar);
 }
 
-/* TB 1.1: Cairo Play has native multicolour dots; public pages only. */
+/* TB 1.15: Cairo Play has native multicolour dots; public pages only. */
 body.marketing-page.home, body.login-page {
  --ims-heading-ar: 'IMS Cairo Play',Tahoma,sans-serif;
  --ims-accent-ar: 'IMS Alexandria',Tahoma,sans-serif;

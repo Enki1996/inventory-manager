@@ -52,7 +52,7 @@ BACKUPS.mkdir(exist_ok=True)
 DB_LOCK = threading.RLock()
 SCHEMA_VERSION = 12
 # App release is distinct from the SQLite schema version (no destructive migration).
-APP_RELEASE = 'TB 1.1'
+APP_RELEASE = 'TB 1.15'
 # The installation owner is selected by server configuration, never by staff role editing.
 OWNER_USERNAME = os.getenv('WAREHOUSE_ULTRA_ADMIN_USERNAME', 'enki').strip().lower() or 'enki'
 BRANCHES = ('medication', 'medical_supplies', 'surgical_instruments')
@@ -1334,6 +1334,25 @@ def movements(request: Request):
         return res
 
 
+@app.get('/api/movements/{movement_id}/voucher')
+def shipment_voucher(movement_id: int, request: Request):
+    get_user(request)  # Same shared read access as movement history.
+    with db(readonly=True) as c:
+        m = c.execute("""SELECT m.*, d.name department_name, u.username creator,
+            u.full_name creator_name FROM movements m LEFT JOIN departments d ON d.id=m.department_id
+            JOIN users u ON u.id=m.created_by WHERE m.id=?""", (movement_id,)).fetchone()
+        if not m or m['kind'] not in ('IN','OUT','RETURN') or m['route'] in ('opening_balance','recovery_undo','recovery_redo'):
+            err(404, 'Shipment voucher not found')
+        result = dict(m)
+        result['lines'] = [dict(r) for r in c.execute("""SELECT l.id line_id,l.qty,l.unit_price_fils,
+            i.id item_id,i.sku,i.name item_name,i.trade_name,i.unit,i.branch,i.category book,
+            b.batch_no,b.expiry_date,b.manufacture_date,b.manufacturer,
+            EXISTS(SELECT 1 FROM movement_reversals r WHERE r.original_line_id=l.id AND r.redo_line_id IS NULL) reversed
+            FROM movement_lines l JOIN batches b ON b.id=l.batch_id JOIN items i ON i.id=b.item_id
+            WHERE l.movement_id=? ORDER BY l.id""", (movement_id,))]
+        return result
+
+
 def movement_code(kind, mid):
     return {'IN':'IN','OUT':'OUT','RETURN':'RET','ADJUST_PLUS':'ADJ','ADJUST_MINUS':'ADJ'}[kind] + f'-{mid:06d}'
 
@@ -1817,6 +1836,37 @@ def warehouse_positions(request: Request, expiry_before: str | None = None,
         'annual_need_unset_count': without_annual,
         'expired_lot_count': expired_stock,
     }
+
+
+@app.get('/api/notifications')
+def notification_snapshot(request: Request):
+    u = get_user(request)
+    # Use the same calendar-month expiry window and default scarcity threshold as statements.
+    positions = warehouse_positions(request)
+    today = dt.datetime.now(ZoneInfo('Asia/Baghdad')).date()
+    import calendar
+    month_index = today.year * 12 + today.month - 1 - 2
+    year, month0 = divmod(month_index, 12)
+    cutoff = dt.date(year, month0+1, min(today.day, calendar.monthrange(year,month0+1)[1]))
+    cutoff_utc = dt.datetime.combine(cutoff, dt.time.min, ZoneInfo('Asia/Baghdad')).astimezone(dt.timezone.utc).isoformat(timespec='seconds')
+    with db(readonly=True) as c:
+        # Per item ID (not name); exclude manually disabled items and stock-free records.
+        # A newly registered item is not dormant until it has existed for two months.
+        dormant = [dict(r) for r in c.execute("""SELECT i.id item_id,i.sku,i.name,i.trade_name,i.branch,i.category,i.unit,
+            SUM(b.on_hand) stock, (SELECT MAX(m.created_at) FROM movements m JOIN movement_lines l ON l.movement_id=m.id
+            JOIN batches x ON x.id=l.batch_id WHERE x.item_id=i.id AND m.kind='OUT' AND l.direction=-1
+            AND COALESCE(m.route,'') NOT IN ('recovery_undo','recovery_redo')
+            AND NOT EXISTS (SELECT 1 FROM movement_reversals r WHERE r.original_line_id=l.id AND r.redo_line_id IS NULL)) last_out
+            FROM items i JOIN batches b ON b.item_id=i.id WHERE i.active=1 AND i.created_at<?
+            GROUP BY i.id HAVING SUM(b.on_hand)>0 AND (last_out IS NULL OR last_out<?)
+            ORDER BY last_out, i.name, i.id""", (cutoff_utc,cutoff_utc))]
+        pending = [dict(r) for r in c.execute("""SELECT m.id,m.code,m.created_at,m.paper_ref,m.dispatch_ref,d.name department_name
+            FROM movements m LEFT JOIN departments d ON d.id=m.department_id WHERE m.paperwork_pending=1
+            ORDER BY m.id DESC""")]
+    return {'as_of':positions['as_of'], 'expiry_last_included':positions['expiry_last_included'],
+            'scarce_pct':positions['scarce_pct'], 'dormant_since':cutoff.isoformat(),
+            'missing':positions['missing'], 'near_expiry':positions['near_expiry'], 'scarce':positions['scarce'],
+            'dormant':dormant, 'pending':pending}
 
 
 @app.get('/api/staff-directory')
