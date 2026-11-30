@@ -23,39 +23,7 @@ html[dir="ltr"] .report-sheet{direction:ltr;transform-origin:top left;left:0;rig
 [hidden]{display:none!important}
 
 
-/* BT 1.17 · official statement layout matching approved mockup */
-.statement-sheet{position:relative;width:210mm;height:297mm;background:#fff;overflow:hidden;direction:rtl;color:#111;font-family:Arial,Tahoma,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.statement-sheet.preprinted .statement-template{visibility:hidden}
-.statement-template{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
-.statement-place,.statement-signature,.statement-mask{position:absolute;z-index:2;line-height:1.22;direction:rtl}
-.statement-place{display:flex;align-items:center;white-space:nowrap;overflow:hidden;font-weight:700}
-.statement-number{left:65.9%;top:12.65%;width:8.2%;height:1.7%;justify-content:flex-start;font-size:9.6pt}
-.statement-number-value{left:65.9%;top:12.65%;width:20.0%;height:1.7%;justify-content:flex-end;font-size:8.2pt;font-weight:400}
-.statement-date-label{left:8.6%;top:12.65%;width:8.5%;height:1.7%;justify-content:flex-start;font-size:9.4pt}
-.statement-date-day,.statement-date-month,.statement-date-year{font:700 8.1pt Arial,sans-serif;justify-content:center;direction:ltr}
-.statement-date-day{left:18.85%;top:12.65%;width:1.7%;height:1.7%}
-.statement-date-month{left:16.4%;top:12.65%;width:1.9%;height:1.7%}
-.statement-date-year{left:10.75%;top:12.65%;width:4.3%;height:1.7%}
-.statement-to{left:6.4%;top:15.95%;width:53.7%;height:2.35%;font-size:15.6pt;justify-content:flex-start}
-.statement-subject-label{left:53.8%;top:19.05%;width:11.5%;height:2.35%;font-size:17pt;justify-content:center}
-.statement-subject-value{left:6.4%;top:19.0%;width:42.0%;height:2.45%;font-size:15.2pt;justify-content:flex-start}
-.statement-bodyline-1{left:5.75%;top:31.35%;width:88.5%;height:3.8%;font-size:12pt;font-weight:400;white-space:pre-line;overflow:hidden;align-items:flex-start}
-.statement-bodyline-2{left:5.75%;top:35.25%;width:88.5%;height:2.6%;font-size:12pt;font-weight:400;white-space:pre-line;overflow:hidden;align-items:flex-start}
-.statement-table-zone{position:absolute;left:5.75%;top:39.35%;width:88.5%;height:48.35%;overflow:hidden;z-index:2}
-.statement-signature{left:6.85%;top:89.3%;width:27.4%;height:6.9%;font-size:10.6pt;white-space:pre-line;line-height:1.35;text-align:center;display:flex;align-items:center;justify-content:center}
-.statement-page-no{position:absolute;bottom:5.7%;right:7%;font-size:8pt;color:#555;z-index:2}
-.statement-mask{background:#fff;z-index:3}
-.statement-mask-number{left:64.8%;top:12.25%;width:22.8%;height:2.7%}
-.statement-mask-date{left:7.6%;top:12.25%;width:14.7%;height:2.7%}
-.statement-mask-to{left:5.7%;top:15.55%;width:55.6%;height:2.9%}
-.statement-sheet .sheet-table{width:100%;border-collapse:collapse;table-layout:fixed;color:#111;font-size:9pt;line-height:1.25;background:#fff}
-.statement-sheet .sheet-table th,.statement-sheet .sheet-table td{border:1px solid #333;text-align:center;padding:1.3mm .75mm;overflow-wrap:anywhere}
-.statement-sheet .sheet-table th{background:#e9eded;font-weight:700}
-.statement-sheet .sheet-table .sheet-empty{padding:10mm 4mm;font-size:11pt}
-@media print{.statement-sheet{box-shadow:none!important}}
-
-
-/* BT 1.19 statement controls */
+/* BT 1.195 statement controls */
 .format-toggle{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .format-button{border:1px solid var(--line);background:#fff;color:#2a596a;border-radius:12px;padding:11px 12px;font:800 12px system-ui;cursor:pointer;transition:.18s ease}
 .format-button:hover{border-color:#8ec9d0;background:#f8fdfe}
@@ -70,29 +38,34 @@ html[dir="ltr"] .report-sheet{direction:ltr;transform-origin:top left;left:0;rig
 .checkbox-line{flex-direction:row!important;align-items:center;gap:9px!important}
 @media (max-width:790px){.official-field-grid{grid-template-columns:1fr}}
 
-/* BT 1.19 · official statement templates */
-.statement-sheet{position:relative;width:210mm;height:297mm;background:#fff;overflow:hidden;direction:rtl;color:#111;font-family:'IMS Cairo Play',Tahoma,Arial,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+/* BT 1.195: calibrated to the supplied 1447 x 2048 red reference rectangles. */
+.report-sheet.statement-sheet{position:absolute;top:0;right:0;width:210mm;height:297mm;padding:0;background:#fff;overflow:hidden;direction:rtl!important;color:#000;font-family:Arial,Tahoma,sans-serif;font-weight:400;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .statement-sheet.preprinted .statement-template{visibility:hidden}
 .statement-template{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
-.statement-place,.statement-signature-block{position:absolute;z-index:2;color:#111}
-.statement-place{display:flex;align-items:center;overflow:hidden;white-space:nowrap;font-weight:700}
-.statement-sheet .sheet-table{width:100%;border-collapse:collapse;table-layout:fixed;color:#111;font-size:9pt;line-height:1.28;background:#fff;font-family:'IMS Readex Pro',Tahoma,Arial,sans-serif}
-.statement-sheet .sheet-table th,.statement-sheet .sheet-table td{border:1px solid #333;text-align:center;padding:1.2mm .75mm;overflow-wrap:anywhere}
-.statement-sheet .sheet-table th{background:#eef1f3;font-weight:800}
-.statement-sheet .sheet-table .sheet-empty{padding:10mm 4mm;font-size:11pt}
-.statement-a-date{left:12.8%;top:13.35%;width:11.5%;height:1.5%;justify-content:center;font-size:12.3pt;direction:ltr}
-.statement-a-to{left:37.65%;top:16.16%;width:25.64%;height:2.29%;justify-content:center;font-size:16pt}
-.statement-a-subject{left:43.55%;top:19.38%;width:19.63%;height:2.29%;justify-content:center;font-size:15.6pt}
-.statement-a-body-1,.statement-a-body-2,.statement-a-body-3{left:10.09%;width:79.89%;justify-content:flex-end;font-size:12.6pt;white-space:pre-line;text-align:right;align-items:flex-start;font-weight:600}
-.statement-a-body-1{top:23.88%;height:1.9%}
-.statement-a-body-2{top:26.15%;height:1.9%}
-.statement-a-body-3{top:28.42%;height:1.9%}
-.statement-a-table{position:absolute;left:5.81%;top:30.71%;width:89.5%;height:57.08%;overflow:hidden;z-index:2}
-.statement-signature-block{left:5.81%;top:89.79%;width:18.94%;height:5.86%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.45;font-size:11.4pt;white-space:normal}
-.statement-b-subject{left:43.55%;top:15.14%;width:19.63%;height:2.25%;justify-content:center;font-size:15.8pt}
-.statement-b-body-1,.statement-b-body-2,.statement-b-body-3{left:10.09%;width:79.89%;justify-content:flex-end;font-size:12.7pt;white-space:pre-line;text-align:right;align-items:flex-start;font-weight:600}
-.statement-b-body-1{top:21.39%;height:1.9%}
-.statement-b-body-2{top:23.66%;height:1.9%}
-.statement-b-body-3{top:25.93%;height:1.9%}
-.statement-b-table{position:absolute;left:5.81%;top:30.71%;width:89.5%;height:57.08%;overflow:hidden;z-index:2}
-@media print{.statement-sheet{box-shadow:none!important}}
+.statement-sheet .statement-place,.statement-sheet .statement-signature-block{position:absolute;z-index:2;color:#000;font-family:Arial,Tahoma,sans-serif;font-weight:400;line-height:1.15;direction:rtl}
+.statement-place{display:flex;align-items:center;justify-content:flex-start;text-align:right;overflow:hidden;white-space:nowrap}
+.statement-place .statement-value{display:block;flex:none;max-width:none;white-space:pre;line-height:inherit}
+.statement-sheet .statement-a-date{justify-content:flex-end;direction:ltr;font-size:9pt}
+.statement-sheet .statement-a-to,.statement-sheet .statement-a-subject,.statement-sheet .statement-b-subject{font-size:12pt}
+.statement-sheet .statement-body-line{font-size:12pt;text-align:right;justify-content:flex-start;align-items:center}
+.statement-table-zone{position:absolute;overflow:hidden;z-index:2;min-height:0;flex:none}
+html .report-sheet.statement-sheet .sheet-table{width:100%;border-collapse:collapse;table-layout:fixed;color:#000;font:400 9pt/1.28 Arial,Tahoma,sans-serif;background:#fff}
+html .report-sheet.statement-sheet .sheet-table th,html .report-sheet.statement-sheet .sheet-table td{border:1px solid #333;text-align:center;padding:1.2mm .75mm;overflow-wrap:anywhere;font-family:Arial,Tahoma,sans-serif;font-weight:400;color:#000}
+html .report-sheet.statement-sheet .sheet-table th{background:#eef1f3;font-weight:400}
+html .report-sheet.statement-sheet .sheet-table .sheet-empty{padding:10mm 4mm;font-size:11pt}
+.statement-signature-block{display:grid;grid-template-rows:repeat(4,minmax(0,1fr));text-align:center;font-size:9pt;overflow:hidden}
+.statement-signature-block .statement-place{position:static;justify-content:center;text-align:center;font-size:inherit;min-width:0;min-height:0}
+@media print{.report-sheet.statement-sheet{position:relative!important;box-shadow:none!important}.statement-sheet .sheet-table th{background:#eef1f3!important}}
+.statement-a-date{left:8.50035%;top:13.33008%;width:11.33379%;height:1.17188%}
+.statement-a-to{left:34.96890%;top:16.16211%;width:25.36282%;height:2.29492%}
+.statement-a-subject{left:34.96890%;top:19.38477%;width:19.35038%;height:2.29492%}
+.statement-b-subject{left:35.65999%;top:15.13672%;width:19.35038%;height:2.24609%}
+.statement-a-table{left:5.80511%;top:30.71289%;width:89.49551%;height:57.08008%}
+.statement-b-table{left:5.80511%;top:30.71289%;width:89.49551%;height:57.08008%}
+.statement-signature-block{left:5.80511%;top:89.79492%;width:18.93573%;height:5.85938%}
+.statement-a-body-1{left:10.08984%;top:23.87695%;width:79.88943%;height:1.95312%}
+.statement-a-body-2{left:10.08984%;top:25.83008%;width:79.88943%;height:1.95312%}
+.statement-a-body-3{left:10.08984%;top:27.78320%;width:79.88943%;height:1.95312%}
+.statement-b-body-1{left:10.08984%;top:21.38672%;width:79.88943%;height:1.95312%}
+.statement-b-body-2{left:10.08984%;top:23.33984%;width:79.88943%;height:1.95312%}
+.statement-b-body-3{left:10.08984%;top:25.29297%;width:79.88943%;height:1.95312%}
