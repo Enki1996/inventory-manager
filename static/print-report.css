@@ -21,3 +21,35 @@ html[dir="ltr"] .report-sheet{direction:ltr;transform-origin:top left;left:0;rig
 }
 @media(prefers-reduced-motion:reduce){.loader{animation:none}}
 [hidden]{display:none!important}
+
+
+/* BT 1.17 · official statement layout matching approved mockup */
+.statement-sheet{position:relative;width:210mm;height:297mm;background:#fff;overflow:hidden;direction:rtl;color:#111;font-family:Arial,Tahoma,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.statement-sheet.preprinted .statement-template{visibility:hidden}
+.statement-template{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.statement-place,.statement-signature,.statement-mask{position:absolute;z-index:2;line-height:1.22;direction:rtl}
+.statement-place{display:flex;align-items:center;white-space:nowrap;overflow:hidden;font-weight:700}
+.statement-number{left:65.9%;top:12.65%;width:8.2%;height:1.7%;justify-content:flex-start;font-size:9.6pt}
+.statement-number-value{left:65.9%;top:12.65%;width:20.0%;height:1.7%;justify-content:flex-end;font-size:8.2pt;font-weight:400}
+.statement-date-label{left:8.6%;top:12.65%;width:8.5%;height:1.7%;justify-content:flex-start;font-size:9.4pt}
+.statement-date-day,.statement-date-month,.statement-date-year{font:700 8.1pt Arial,sans-serif;justify-content:center;direction:ltr}
+.statement-date-day{left:18.85%;top:12.65%;width:1.7%;height:1.7%}
+.statement-date-month{left:16.4%;top:12.65%;width:1.9%;height:1.7%}
+.statement-date-year{left:10.75%;top:12.65%;width:4.3%;height:1.7%}
+.statement-to{left:6.4%;top:15.95%;width:53.7%;height:2.35%;font-size:15.6pt;justify-content:flex-start}
+.statement-subject-label{left:53.8%;top:19.05%;width:11.5%;height:2.35%;font-size:17pt;justify-content:center}
+.statement-subject-value{left:6.4%;top:19.0%;width:42.0%;height:2.45%;font-size:15.2pt;justify-content:flex-start}
+.statement-bodyline-1{left:5.75%;top:31.35%;width:88.5%;height:3.8%;font-size:12pt;font-weight:400;white-space:pre-line;overflow:hidden;align-items:flex-start}
+.statement-bodyline-2{left:5.75%;top:35.25%;width:88.5%;height:2.6%;font-size:12pt;font-weight:400;white-space:pre-line;overflow:hidden;align-items:flex-start}
+.statement-table-zone{position:absolute;left:5.75%;top:39.35%;width:88.5%;height:48.35%;overflow:hidden;z-index:2}
+.statement-signature{left:6.85%;top:89.3%;width:27.4%;height:6.9%;font-size:10.6pt;white-space:pre-line;line-height:1.35;text-align:center;display:flex;align-items:center;justify-content:center}
+.statement-page-no{position:absolute;bottom:5.7%;right:7%;font-size:8pt;color:#555;z-index:2}
+.statement-mask{background:#fff;z-index:3}
+.statement-mask-number{left:64.8%;top:12.25%;width:22.8%;height:2.7%}
+.statement-mask-date{left:7.6%;top:12.25%;width:14.7%;height:2.7%}
+.statement-mask-to{left:5.7%;top:15.55%;width:55.6%;height:2.9%}
+.statement-sheet .sheet-table{width:100%;border-collapse:collapse;table-layout:fixed;color:#111;font-size:9pt;line-height:1.25;background:#fff}
+.statement-sheet .sheet-table th,.statement-sheet .sheet-table td{border:1px solid #333;text-align:center;padding:1.3mm .75mm;overflow-wrap:anywhere}
+.statement-sheet .sheet-table th{background:#e9eded;font-weight:700}
+.statement-sheet .sheet-table .sheet-empty{padding:10mm 4mm;font-size:11pt}
+@media print{.statement-sheet{box-shadow:none!important}}

@@ -950,7 +950,7 @@ function editItem(it=null){
  const form=$('#entityForm');form.classList.add('item-form-grid');
  form.dataset.originalBranch=it?.branch||'';form.dataset.originalUnit=it?.unit||'';
  const dlg=form.closest('.modal-body');
- dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">BT 1.16</span>');
+ dlg.querySelector('h2')?.insertAdjacentHTML('beforeend',' <span class="form-version" translate="no">BT 1.17</span>');
  syncItemBranchFields(form,it?.category||selectedBookParts.join('|'),it?.unit||'');
  syncOpeningBalanceFields(form);
  window.HWLang?.apply();
