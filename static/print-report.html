@@ -7,9 +7,9 @@
 <meta name="robots" content="noindex,nofollow">
 <title>تصميم وطباعة المواقف | المذخر IMS</title>
 <link rel="icon" href="/static/ims-icon.png" type="image/png">
-<link rel="stylesheet" href="/static/print-report.css?v=bt1.18">
-<link rel="stylesheet" href="/static/official-print.css?v=bt118"><style id="dynamicPageStyle">@page{size:A4 landscape;margin:0}</style>
-<link rel="stylesheet" href="/static/ims-typography.css?v=bt1.18"></head>
+<link rel="stylesheet" href="/static/print-report.css?v=bt1.19">
+<link rel="stylesheet" href="/static/official-print.css?v=bt119"><style id="dynamicPageStyle">@page{size:A4 landscape;margin:0}</style>
+<link rel="stylesheet" href="/static/ims-typography.css?v=bt1.19"></head>
 <body>
 <div class="print-designer-app">
   <header class="designer-header no-print">
@@ -18,7 +18,7 @@
       <div class="brand-text"><strong>المذخر <span>IMS</span></strong><small data-ui="subhead">نظام إدارة المخزون · مركز إعداد التقارير</small></div>
     </div>
     <div class="designer-header-actions">
-      <span class="version-pill">BT 1.18</span>
+      <span class="version-pill">BT 1.19</span>
       <div class="locale-switch" role="group" aria-label="Language"><button type="button" data-locale="ar" aria-pressed="true">العربية</button><button type="button" data-locale="en" aria-pressed="false">EN</button></div>
       <a class="outline-link" href="/dashboard.html#positions" data-ui="back">العودة إلى المواقف <span aria-hidden="true">←</span></a>
     </div>
@@ -27,7 +27,7 @@
     <aside class="designer-settings no-print" aria-labelledby="designerTitle">
       <div class="settings-intro"><span class="section-eyebrow" data-ui="configuration">إعداد التقرير</span><h1 id="designerTitle" data-ui="designerTitle">تصميم وطباعة المواقف</h1><p data-ui="designerDesc">اختر الحقول وترتيب العرض ثم راجع نسخة A4 قبل الطباعة أو الحفظ PDF.</p></div>
       <div class="report-context"><span class="context-icon">▤</span><div><small data-ui="reportSource">الموقف المحدد</small><strong id="reportSource">جارٍ تحميل التقرير...</strong><span id="sourceCounter">—</span></div></div>
-      <div class="settings-scroll"><section class="settings-group"><h2>نوع النسخة / Print format</h2><select id="printFormat"><option value="draft">مسودة / Draft</option><option value="official">رسمي / Official</option></select><div id="officialSettings"></div></section>
+      <div class="settings-scroll"><section class="settings-group"><h2>نوع النسخة / Print format</h2><div class="format-toggle" id="printFormatToggle" role="group" aria-label="نوع النسخة"><button type="button" class="format-button is-active" data-print-format="draft">مسودة / Draft</button><button type="button" class="format-button" data-print-format="official">رسمي / Official</button></div><input type="hidden" id="printFormat" value="draft"><div id="officialSettings"></div></section>
         <section class="settings-group">
           <h2><span>01</span> <span data-ui="documentSettings">إعدادات الصفحة</span></h2>
           <label class="control-label" for="customTitle" data-ui="titleLabel">عنوان التقرير</label>
@@ -62,6 +62,6 @@
     </main>
   </div>
 </div>
-<script src="/static/official-print.js?v=bt118" defer></script><script src="/static/print-report.js?v=bt1.18" defer></script>
+<script src="/static/official-print.js?v=bt119" defer></script><script src="/static/print-report.js?v=bt1.19" defer></script>
 </body>
 </html>

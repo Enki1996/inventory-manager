@@ -53,3 +53,46 @@ html[dir="ltr"] .report-sheet{direction:ltr;transform-origin:top left;left:0;rig
 .statement-sheet .sheet-table th{background:#e9eded;font-weight:700}
 .statement-sheet .sheet-table .sheet-empty{padding:10mm 4mm;font-size:11pt}
 @media print{.statement-sheet{box-shadow:none!important}}
+
+
+/* BT 1.19 statement controls */
+.format-toggle{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.format-button{border:1px solid var(--line);background:#fff;color:#2a596a;border-radius:12px;padding:11px 12px;font:800 12px system-ui;cursor:pointer;transition:.18s ease}
+.format-button:hover{border-color:#8ec9d0;background:#f8fdfe}
+.format-button.is-active{background:linear-gradient(180deg,#1fa6a9,#128691);color:#fff;border-color:#11828b;box-shadow:0 8px 18px rgba(17,130,139,.2)}
+.report-official-controls{margin-top:12px}
+.official-field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.official-field-grid label{display:flex;flex-direction:column;gap:6px;font-size:11px;color:#54707d;font-weight:800}
+.official-field-grid label.official-wide,.official-field-grid .official-wide{grid-column:1/-1}
+.official-field-grid input,.official-field-grid textarea{border:1px solid #d4e5ea;border-radius:12px;background:#fff;padding:11px 12px;font:600 12px 'IMS Cairo Play',Tahoma,Arial,sans-serif;color:#153b4d}
+.official-field-grid textarea{min-height:92px;resize:vertical;line-height:1.55}
+.official-field-grid small{font-size:10px;font-weight:600;color:#88a0ab}
+.checkbox-line{flex-direction:row!important;align-items:center;gap:9px!important}
+@media (max-width:790px){.official-field-grid{grid-template-columns:1fr}}
+
+/* BT 1.19 · official statement templates */
+.statement-sheet{position:relative;width:210mm;height:297mm;background:#fff;overflow:hidden;direction:rtl;color:#111;font-family:'IMS Cairo Play',Tahoma,Arial,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.statement-sheet.preprinted .statement-template{visibility:hidden}
+.statement-template{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.statement-place,.statement-signature-block{position:absolute;z-index:2;color:#111}
+.statement-place{display:flex;align-items:center;overflow:hidden;white-space:nowrap;font-weight:700}
+.statement-sheet .sheet-table{width:100%;border-collapse:collapse;table-layout:fixed;color:#111;font-size:9pt;line-height:1.28;background:#fff;font-family:'IMS Readex Pro',Tahoma,Arial,sans-serif}
+.statement-sheet .sheet-table th,.statement-sheet .sheet-table td{border:1px solid #333;text-align:center;padding:1.2mm .75mm;overflow-wrap:anywhere}
+.statement-sheet .sheet-table th{background:#eef1f3;font-weight:800}
+.statement-sheet .sheet-table .sheet-empty{padding:10mm 4mm;font-size:11pt}
+.statement-a-date{left:12.8%;top:13.35%;width:11.5%;height:1.5%;justify-content:center;font-size:12.3pt;direction:ltr}
+.statement-a-to{left:37.65%;top:16.16%;width:25.64%;height:2.29%;justify-content:center;font-size:16pt}
+.statement-a-subject{left:43.55%;top:19.38%;width:19.63%;height:2.29%;justify-content:center;font-size:15.6pt}
+.statement-a-body-1,.statement-a-body-2,.statement-a-body-3{left:10.09%;width:79.89%;justify-content:flex-end;font-size:12.6pt;white-space:pre-line;text-align:right;align-items:flex-start;font-weight:600}
+.statement-a-body-1{top:23.88%;height:1.9%}
+.statement-a-body-2{top:26.15%;height:1.9%}
+.statement-a-body-3{top:28.42%;height:1.9%}
+.statement-a-table{position:absolute;left:5.81%;top:30.71%;width:89.5%;height:57.08%;overflow:hidden;z-index:2}
+.statement-signature-block{left:5.81%;top:89.79%;width:18.94%;height:5.86%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.45;font-size:11.4pt;white-space:normal}
+.statement-b-subject{left:43.55%;top:15.14%;width:19.63%;height:2.25%;justify-content:center;font-size:15.8pt}
+.statement-b-body-1,.statement-b-body-2,.statement-b-body-3{left:10.09%;width:79.89%;justify-content:flex-end;font-size:12.7pt;white-space:pre-line;text-align:right;align-items:flex-start;font-weight:600}
+.statement-b-body-1{top:21.39%;height:1.9%}
+.statement-b-body-2{top:23.66%;height:1.9%}
+.statement-b-body-3{top:25.93%;height:1.9%}
+.statement-b-table{position:absolute;left:5.81%;top:30.71%;width:89.5%;height:57.08%;overflow:hidden;z-index:2}
+@media print{.statement-sheet{box-shadow:none!important}}
