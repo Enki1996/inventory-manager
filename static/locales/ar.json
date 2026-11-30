@@ -1098,7 +1098,7 @@
   "Quick tour": "جولة سريعة",
   "Calculated against the monthly requirement. Scarce: below ${E(statementMode==='scarce'?threshold:DEFAULT_SCARCE_PERCENT)}%. Surplus: above ${E(statementMode==='surplus'?threshold:DEFAULT_SURPLUS_PERCENT)}%.": "يُحسب هذا وفق الاحتياج الشهري. الشحيح: أقل من النسبة المحددة. الفائض: أعلى من النسبة المحددة.",
   "Designed by": "تصميم",
-  "© 2026 IMS · المذخر · BT 1.195": "© 2026 IMS · المذخر · BT 1.195",
+  "© 2026 IMS · المذخر · BT 1.196": "© 2026 IMS · المذخر · BT 1.196",
   "Search products...": "ابحث عن الصنف...",
   "Search products": "بحث عن الأصناف",
   "No matching products": "لا توجد أصناف مطابقة",
